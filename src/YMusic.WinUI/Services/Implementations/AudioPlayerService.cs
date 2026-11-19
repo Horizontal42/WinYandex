@@ -52,6 +52,39 @@ public sealed class AudioPlayerService : IAudioPlayerService
     private (string TrackId, string StreamUrl, StreamAudioQuality? Quality)? _preloadedTrack;
     private int _playRequestId = 0;
     private CancellationTokenSource? _preloadCts;
+
+    private sealed class PreloadedAudioNode : IDisposable
+    {
+        public string TrackId { get; }
+        public Track Track { get; }
+        public string StreamUrl { get; }
+        public MediaSourceAudioInputNode Node { get; }
+        public MediaSource Source { get; }
+        public StreamAudioQuality? Quality { get; }
+        public int TrackGeneration { get; }
+
+        public PreloadedAudioNode(string trackId, Track track, string streamUrl, MediaSourceAudioInputNode node, MediaSource source, StreamAudioQuality? quality, int generation)
+        {
+            TrackId = trackId;
+            Track = track;
+            StreamUrl = streamUrl;
+            Node = node;
+            Source = source;
+            Quality = quality;
+            TrackGeneration = generation;
+        }
+
+        public void Dispose()
+        {
+            try { Node.Stop(); } catch { }
+            try { Node.Dispose(); } catch { }
+            try { Source.Dispose(); } catch { }
+        }
+    }
+
+    private PreloadedAudioNode? _preloadedAudioNode;
+    private readonly object _preloadNodeLock = new();
+    private CancellationTokenSource? _preloadNodeCts;
     private bool _isPlaying;
     private RepeatMode _repeatMode = RepeatMode.None;
     private bool _isShuffle;
@@ -394,6 +427,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
                     var pos = Position;
                     PositionChanged?.Invoke(this, pos);
                     CheckPreloadNextTrack(pos);
+                    CheckPreloadNextNode(pos);
                     CheckCrossfade(pos);
 
                     var dur = Duration;
@@ -1203,6 +1237,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
     public void StopAndClear()
     {
         CancelActiveCrossfade();
+        DisposePreloadedNode();
         lock (_saveLock)
         {
             try
@@ -1467,6 +1502,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
     public void Seek(TimeSpan position)
     {
         CancelActiveCrossfade();
+        DisposePreloadedNode();
         _lastObservedPos = position;
         _stalledAtEndTicks = 0;
         var duration = Duration;
@@ -1704,6 +1740,183 @@ public sealed class AudioPlayerService : IAudioPlayerService
         }
     }
 
+    private void DisposePreloadedNode()
+    {
+        lock (_preloadNodeLock)
+        {
+            _preloadNodeCts?.Cancel();
+            _preloadNodeCts?.Dispose();
+            _preloadNodeCts = null;
+
+            if (_preloadedAudioNode != null)
+            {
+                try
+                {
+                    if (_deviceOutput != null)
+                    {
+                        try { _preloadedAudioNode.Node.RemoveOutgoingConnection(_deviceOutput); } catch { }
+                    }
+                    _preloadedAudioNode.Node.MediaSourceCompleted -= OnInputNodeMediaCompleted;
+                    _preloadedAudioNode.Dispose();
+                }
+                catch { }
+                _preloadedAudioNode = null;
+            }
+        }
+    }
+
+    private void CheckPreloadNextNode(TimeSpan pos)
+    {
+        if (_queue.Count == 0 || _playOrder.Count == 0 || _audioGraph == null || _deviceOutput == null) return;
+        if (!_isPlaying || _isDisposed || _repeatMode == RepeatMode.One) return;
+
+        var dur = Duration;
+        if (dur.TotalSeconds <= 12.0) return;
+
+        var remaining = dur - pos;
+        // Start pre-buffering next audio input node when 20 seconds remain (or 30% of track if track is shorter than 30s)
+        double triggerSeconds = Math.Min(20.0, dur.TotalSeconds * 0.3);
+        if (remaining.TotalSeconds <= triggerSeconds && remaining.TotalSeconds > 2.0 && pos.TotalSeconds > 3.0)
+        {
+            int gen = _trackGeneration;
+            lock (_preloadNodeLock)
+            {
+                if (_preloadedAudioNode != null && _preloadedAudioNode.TrackGeneration == gen)
+                {
+                    return; // Already pre-buffered for current track generation
+                }
+                if (_preloadNodeCts != null)
+                {
+                    return; // Pre-buffering already in progress
+                }
+            }
+
+            _ = PreloadNextAudioNodeAsync(gen);
+        }
+    }
+
+    private async Task PreloadNextAudioNodeAsync(int gen)
+    {
+        CancellationTokenSource cts;
+        lock (_preloadNodeLock)
+        {
+            _preloadNodeCts?.Cancel();
+            _preloadNodeCts?.Dispose();
+            _preloadNodeCts = new CancellationTokenSource();
+            cts = _preloadNodeCts;
+        }
+        var token = cts.Token;
+
+        try
+        {
+            if (_queue.Count == 0 || _playOrder.Count == 0 || _audioGraph == null || _deviceOutput == null) return;
+            if (gen != _trackGeneration || token.IsCancellationRequested) return;
+
+            int nextOrderIndex = _orderIndex + 1;
+            if (nextOrderIndex >= _playOrder.Count)
+            {
+                if (_repeatMode == RepeatMode.All)
+                {
+                    nextOrderIndex = 0;
+                }
+                else
+                {
+                    return;
+                }
+            }
+
+            if (nextOrderIndex < 0 || nextOrderIndex >= _playOrder.Count) return;
+
+            int nextTrackIndex = _playOrder[nextOrderIndex];
+            if (nextTrackIndex < 0 || nextTrackIndex >= _queue.Count) return;
+
+            var nextTrack = _queue[nextTrackIndex];
+            if (nextTrack == null || !nextTrack.Available) return;
+            if (gen != _trackGeneration || token.IsCancellationRequested) return;
+
+            string? streamUrl = null;
+            StreamAudioQuality? quality = null;
+
+            if (_preloadedTrack.HasValue && Track.IsSameTrackId(_preloadedTrack.Value.TrackId, nextTrack.Id))
+            {
+                streamUrl = _preloadedTrack.Value.StreamUrl;
+                quality = _preloadedTrack.Value.Quality;
+            }
+            else if (_audioCacheService != null && _audioCacheService.TryGetCachedTrack(nextTrack.Id, out var cachedPath, out var cachedQuality, preferredQuality: _settingsService.PreferredQuality))
+            {
+                streamUrl = cachedPath;
+                quality = cachedQuality;
+            }
+            else
+            {
+                (streamUrl, quality) = await ResolveTrackStreamAsync(nextTrack.Id).ConfigureAwait(false);
+            }
+
+            if (gen != _trackGeneration || token.IsCancellationRequested || string.IsNullOrWhiteSpace(streamUrl))
+            {
+                return;
+            }
+
+            if (_audioGraph == null || _deviceOutput == null) return;
+
+            MediaSource nextSource;
+            if (streamUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                streamUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                nextSource = MediaSource.CreateFromUri(new Uri(streamUrl));
+            }
+            else
+            {
+                var storageFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(streamUrl);
+                if (gen != _trackGeneration || token.IsCancellationRequested) return;
+                nextSource = MediaSource.CreateFromStorageFile(storageFile);
+            }
+
+            var inputResult = await _audioGraph.CreateMediaSourceAudioInputNodeAsync(nextSource);
+            if (gen != _trackGeneration || token.IsCancellationRequested)
+            {
+                try { inputResult.Node?.Dispose(); } catch { }
+                try { nextSource.Dispose(); } catch { }
+                return;
+            }
+
+            if (inputResult.Status != MediaSourceAudioInputNodeCreationStatus.Success || inputResult.Node == null)
+            {
+                try { nextSource.Dispose(); } catch { }
+                return;
+            }
+
+            var preloaded = new PreloadedAudioNode(nextTrack.Id, nextTrack, streamUrl, inputResult.Node, nextSource, quality, gen);
+            lock (_preloadNodeLock)
+            {
+                if (gen != _trackGeneration || token.IsCancellationRequested)
+                {
+                    preloaded.Dispose();
+                    return;
+                }
+
+                _preloadedAudioNode?.Dispose();
+                _preloadedAudioNode = preloaded;
+                LogDebug($"[PreloadNode] Successfully pre-created warm audio node for '{nextTrack.FullTitle}' (Id={nextTrack.Id})");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            LogDebug($"[PreloadNode] Error pre-buffering next track: {ex.Message}");
+        }
+        finally
+        {
+            lock (_preloadNodeLock)
+            {
+                if (_preloadNodeCts == cts)
+                {
+                    _preloadNodeCts = null;
+                }
+            }
+        }
+    }
+
     private void CancelActiveCrossfade()
     {
         _crossfadeCts?.Cancel();
@@ -1810,67 +2023,88 @@ public sealed class AudioPlayerService : IAudioPlayerService
                 return;
             }
 
-            string? streamUrl = null;
+            PreloadedAudioNode? preloaded = null;
+            lock (_preloadNodeLock)
+            {
+                if (_preloadedAudioNode != null && Track.IsSameTrackId(_preloadedAudioNode.TrackId, nextTrack.Id) && _preloadedAudioNode.TrackGeneration == crossfadeGen)
+                {
+                    preloaded = _preloadedAudioNode;
+                    _preloadedAudioNode = null;
+                }
+            }
+
+            MediaSourceAudioInputNode nextNode;
             StreamAudioQuality? quality = null;
 
-            if (_preloadedTrack.HasValue && Track.IsSameTrackId(_preloadedTrack.Value.TrackId, nextTrack.Id))
+            if (preloaded != null)
             {
-                streamUrl = _preloadedTrack.Value.StreamUrl;
-                quality = _preloadedTrack.Value.Quality;
-            }
-            else if (_audioCacheService != null && _audioCacheService.TryGetCachedTrack(nextTrack.Id, out var cachedPath, out var cachedQuality, preferredQuality: _settingsService.PreferredQuality))
-            {
-                streamUrl = cachedPath;
-                quality = cachedQuality;
+                nextNode = preloaded.Node;
+                quality = preloaded.Quality;
+                LogDebug($"[Crossfade] Using warm pre-buffered audio node for '{nextTrack.FullTitle}' (0 ms network latency)");
             }
             else
             {
-                (streamUrl, quality) = await ResolveTrackStreamAsync(nextTrack.Id).ConfigureAwait(false);
-            }
+                string? streamUrl = null;
 
-            if (!_isCrossfading || crossfadeGen != _trackGeneration)
-            {
-                _isCrossfading = false;
-                return;
-            }
+                if (_preloadedTrack.HasValue && Track.IsSameTrackId(_preloadedTrack.Value.TrackId, nextTrack.Id))
+                {
+                    streamUrl = _preloadedTrack.Value.StreamUrl;
+                    quality = _preloadedTrack.Value.Quality;
+                }
+                else if (_audioCacheService != null && _audioCacheService.TryGetCachedTrack(nextTrack.Id, out var cachedPath, out var cachedQuality, preferredQuality: _settingsService.PreferredQuality))
+                {
+                    streamUrl = cachedPath;
+                    quality = cachedQuality;
+                }
+                else
+                {
+                    (streamUrl, quality) = await ResolveTrackStreamAsync(nextTrack.Id).ConfigureAwait(false);
+                }
 
-            if (string.IsNullOrWhiteSpace(streamUrl) || _audioGraph == null || _deviceOutput == null)
-            {
-                _isCrossfading = false;
-                return;
-            }
-
-            MediaSource nextSource;
-            if (streamUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                streamUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            {
-                nextSource = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(streamUrl));
-            }
-            else
-            {
-                var storageFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(streamUrl);
                 if (!_isCrossfading || crossfadeGen != _trackGeneration)
                 {
                     _isCrossfading = false;
                     return;
                 }
-                nextSource = Windows.Media.Core.MediaSource.CreateFromStorageFile(storageFile);
-            }
 
-            var inputResult = await _audioGraph.CreateMediaSourceAudioInputNodeAsync(nextSource);
-            if (!_isCrossfading || crossfadeGen != _trackGeneration)
-            {
-                try { inputResult.Node?.Dispose(); } catch { }
-                _isCrossfading = false;
-                return;
-            }
-            if (inputResult.Status != Windows.Media.Audio.MediaSourceAudioInputNodeCreationStatus.Success || inputResult.Node == null)
-            {
-                _isCrossfading = false;
-                return;
-            }
+                if (string.IsNullOrWhiteSpace(streamUrl) || _audioGraph == null || _deviceOutput == null)
+                {
+                    _isCrossfading = false;
+                    return;
+                }
 
-            var nextNode = inputResult.Node;
+                MediaSource nextSource;
+                if (streamUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                    streamUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    nextSource = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(streamUrl));
+                }
+                else
+                {
+                    var storageFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(streamUrl);
+                    if (!_isCrossfading || crossfadeGen != _trackGeneration)
+                    {
+                        _isCrossfading = false;
+                        return;
+                    }
+                    nextSource = Windows.Media.Core.MediaSource.CreateFromStorageFile(storageFile);
+                }
+
+                var inputResult = await _audioGraph.CreateMediaSourceAudioInputNodeAsync(nextSource);
+                if (!_isCrossfading || crossfadeGen != _trackGeneration)
+                {
+                    try { inputResult.Node?.Dispose(); } catch { }
+                    _isCrossfading = false;
+                    return;
+                }
+                if (inputResult.Status != Windows.Media.Audio.MediaSourceAudioInputNodeCreationStatus.Success || inputResult.Node == null)
+                {
+                    _isCrossfading = false;
+                    return;
+                }
+
+                nextNode = inputResult.Node;
+            }
             nextNode.OutgoingGain = 0.0;
             nextNode.AddOutgoingConnection(_deviceOutput);
             // Attach handler immediately so EOF is never missed even if crossfade fails later
@@ -2076,19 +2310,39 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
         string? streamUrl = null;
         StreamAudioQuality? quality = null;
+        MediaSourceAudioInputNode? preloadedNodeToUse = null;
 
-        // Prefer local disk cache if available (0 ms latency)
-        if (_audioCacheService != null && _audioCacheService.TryGetCachedTrack(track.Id, out var cachedPath, out var cachedQuality, preferredQuality: _settingsService.PreferredQuality))
+        lock (_preloadNodeLock)
         {
-            streamUrl = cachedPath;
-            quality = cachedQuality;
-            _preloadedTrack = null;
+            if (_preloadedAudioNode != null && Track.IsSameTrackId(_preloadedAudioNode.TrackId, track.Id))
+            {
+                preloadedNodeToUse = _preloadedAudioNode.Node;
+                streamUrl = _preloadedAudioNode.StreamUrl;
+                quality = _preloadedAudioNode.Quality;
+                _preloadedAudioNode = null;
+                LogDebug($"[AudioPlayer] Consuming preloaded warm audio node for '{track.FullTitle}' (0 ms startup delay)");
+            }
+            else
+            {
+                DisposePreloadedNode();
+            }
         }
-        else if (_preloadedTrack.HasValue && Track.IsSameTrackId(_preloadedTrack.Value.TrackId, track.Id) && !string.IsNullOrEmpty(_preloadedTrack.Value.StreamUrl))
+
+        if (preloadedNodeToUse == null)
         {
-            streamUrl = _preloadedTrack.Value.StreamUrl;
-            quality = _preloadedTrack.Value.Quality;
-            _preloadedTrack = null;
+            // Prefer local disk cache if available (0 ms latency)
+            if (_audioCacheService != null && _audioCacheService.TryGetCachedTrack(track.Id, out var cachedPath, out var cachedQuality, preferredQuality: _settingsService.PreferredQuality))
+            {
+                streamUrl = cachedPath;
+                quality = cachedQuality;
+                _preloadedTrack = null;
+            }
+            else if (_preloadedTrack.HasValue && Track.IsSameTrackId(_preloadedTrack.Value.TrackId, track.Id) && !string.IsNullOrEmpty(_preloadedTrack.Value.StreamUrl))
+            {
+                streamUrl = _preloadedTrack.Value.StreamUrl;
+                quality = _preloadedTrack.Value.Quality;
+                _preloadedTrack = null;
+            }
         }
 
         // If track is cold (not in cache and not preloaded), stop old audio immediately and show immediate transition
@@ -2156,47 +2410,65 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
         _consecutivePlaybackFailures = 0;
 
-        MediaSource source;
-        if (streamUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            streamUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        MediaSource? source = null;
+        if (preloadedNodeToUse == null)
         {
-            source = MediaSource.CreateFromUri(new Uri(streamUrl));
-        }
-        else
-        {
-            var storageFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(streamUrl);
-            source = MediaSource.CreateFromStorageFile(storageFile);
-        }
-
-        source.OpenOperationCompleted += (s, args) =>
-        {
-            TimeSpan realDur = (s.Duration.HasValue && s.Duration.Value > TimeSpan.Zero)
-                ? s.Duration.Value
-                : (_currentTrack?.Duration ?? TimeSpan.Zero);
-
-            if (realDur > TimeSpan.Zero)
+            if (streamUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                streamUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                if (_currentTrack != null && _currentTrack.DurationMs <= 0)
-                {
-                    _currentTrack.DurationMs = (long)realDur.TotalMilliseconds;
-                }
-                DurationChanged?.Invoke(this, realDur);
+                source = MediaSource.CreateFromUri(new Uri(streamUrl));
             }
-        };
+            else
+            {
+                var storageFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(streamUrl);
+                source = MediaSource.CreateFromStorageFile(storageFile);
+            }
+
+            source.OpenOperationCompleted += (s, args) =>
+            {
+                TimeSpan realDur = (s.Duration.HasValue && s.Duration.Value > TimeSpan.Zero)
+                    ? s.Duration.Value
+                    : (_currentTrack?.Duration ?? TimeSpan.Zero);
+
+                if (realDur > TimeSpan.Zero)
+                {
+                    if (_currentTrack != null && _currentTrack.DurationMs <= 0)
+                    {
+                        _currentTrack.DurationMs = (long)realDur.TotalMilliseconds;
+                    }
+                    DurationChanged?.Invoke(this, realDur);
+                }
+            };
+        }
 
         if (_audioGraph != null && _deviceOutput != null)
         {
             try
             {
-                var inputResult = await _audioGraph.CreateMediaSourceAudioInputNodeAsync(source);
-                if (requestId != _playRequestId)
+                MediaSourceAudioInputNode? node = preloadedNodeToUse;
+                if (node == null && source != null)
                 {
-                    inputResult.Node?.Dispose();
-                    return;
+                    var inputResult = await _audioGraph.CreateMediaSourceAudioInputNodeAsync(source);
+                    if (requestId != _playRequestId)
+                    {
+                        inputResult.Node?.Dispose();
+                        return;
+                    }
+
+                    if (inputResult.Status == MediaSourceAudioInputNodeCreationStatus.Success)
+                    {
+                        node = inputResult.Node;
+                    }
                 }
 
-                if (inputResult.Status == MediaSourceAudioInputNodeCreationStatus.Success)
+                if (node != null)
                 {
+                    if (requestId != _playRequestId)
+                    {
+                        node.Dispose();
+                        return;
+                    }
+
                     if (_currentInputNode != null)
                     {
                         _currentInputNode.Stop();
@@ -2205,7 +2477,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
                         _currentInputNode.Dispose();
                     }
 
-                    _currentInputNode = inputResult.Node;
+                    _currentInputNode = node;
                     double normGain = _settingsService.LoudnessNormalizationEnabled
                         ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0)
                         : 1.0;
@@ -2260,6 +2532,20 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
         if (requestId != _playRequestId) return;
 
+        if (source == null && !string.IsNullOrWhiteSpace(streamUrl))
+        {
+            if (streamUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                streamUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                source = MediaSource.CreateFromUri(new Uri(streamUrl));
+            }
+            else
+            {
+                var storageFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(streamUrl);
+                source = MediaSource.CreateFromStorageFile(storageFile);
+            }
+        }
+
         double fallbackNormGain = _settingsService.LoudnessNormalizationEnabled ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0) : 1.0;
         _mediaPlayer.Volume = Math.Clamp((_volume / 100.0) * fallbackNormGain, 0.0, 1.0);
         _mediaPlayer.Source = source;
@@ -2293,6 +2579,14 @@ public sealed class AudioPlayerService : IAudioPlayerService
         // Ignore completion events from the node that is fading out during crossfade
         if (sender == _fadingOutNode)
         {
+            return;
+        }
+
+        // If crossfade is currently active, do not interrupt it with NextAsync!
+        // The crossfade loop is smoothly fading in the next track.
+        if (_isCrossfading)
+        {
+            LogDebug("[AudioPlayer] MediaSourceCompleted occurred during active crossfade. Suppressing NextAsync to allow smooth completion.");
             return;
         }
 
@@ -2845,6 +3139,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
         SaveCurrentState();
         _isDisposed = true;
         CancelActiveCrossfade();
+        DisposePreloadedNode();
         _positionTimer.Stop();
         _positionTimer.Dispose();
 
