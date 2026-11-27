@@ -22,6 +22,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
     public ObservableCollection<Track> PopularTracks { get; } = new();
     public ObservableCollection<Track> CollectionTracks { get; } = new();
     public ObservableCollection<Track> WaveTracks { get; } = new();
+    public ObservableCollection<Track> DisplayCollectionTracks { get; } = new();
     public ObservableCollection<Album> AllAlbums { get; } = new();
     public ObservableCollection<Album> AlsoAlbums { get; } = new();
     public ObservableCollection<Album> DisplayAlbums { get; } = new();
@@ -83,6 +84,29 @@ public sealed partial class ArtistViewModel : BaseViewModel
     [NotifyPropertyChangedFor(nameof(CollectionTracksCountText))]
     private bool _hasCollectionTracks;
 
+    [ObservableProperty]
+    private bool _isCollectionExpanded;
+
+    public bool CanExpandCollection => CollectionTracks.Count > 3;
+    public string CollectionExpandGlyph => IsCollectionExpanded ? "\uE70E" : "\uE70D";
+    public string CollectionExpandText
+    {
+        get
+        {
+            var isEn = Loc?.CurrentLanguage == "en";
+            if (IsCollectionExpanded)
+            {
+                return isEn ? "Show less" : "Свернуть";
+            }
+
+            int remaining = Math.Max(0, CollectionTracks.Count - 3);
+            if (isEn)
+            {
+                return remaining == 1 ? "1 more track" : $"{remaining} more tracks";
+            }
+            return $"Ещё {remaining} {GetRussianTrackPlural(remaining)}";
+        }
+    }
     public string CollectionTracksTitle => Loc?.CurrentLanguage == "en" ? "In Your Collection" : "В вашей коллекции";
     public string PlayCollectionTracksText => Loc?.CurrentLanguage == "en" ? "Play" : "Слушать";
     public string CollectionTracksCountText => Loc?.CurrentLanguage == "en"
@@ -98,7 +122,6 @@ public sealed partial class ArtistViewModel : BaseViewModel
     public string WaveTracksCountText => Loc?.CurrentLanguage == "en"
         ? $"{WaveTracks.Count} {(WaveTracks.Count == 1 ? "track" : "tracks")}"
         : $"{WaveTracks.Count} {GetRussianTrackPlural(WaveTracks.Count)}";
-
     private static string GetRussianTrackPlural(int n)
     {
         int mod10 = n % 10;
@@ -193,6 +216,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
         OnPropertyChanged(nameof(WaveTracksTitle));
         OnPropertyChanged(nameof(PlayWaveTracksText));
         OnPropertyChanged(nameof(WaveTracksCountText));
+        OnPropertyChanged(nameof(CollectionExpandText));
         OnPropertyChanged(nameof(LikeArtistTooltip));
         OnPropertyChanged(nameof(PopularTracksTitle));
         OnPropertyChanged(nameof(DiscographyTitle));
@@ -226,6 +250,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
         _playbackCoordinator.Register(PopularTracks);
         _playbackCoordinator.Register(CollectionTracks);
         _playbackCoordinator.Register(WaveTracks);
+        _playbackCoordinator.Register(DisplayCollectionTracks);
 
         _musicService.ArtistLikeChanged += (s, args) =>
         {
@@ -249,7 +274,12 @@ public sealed partial class ArtistViewModel : BaseViewModel
                     if (!args.IsLiked)
                     {
                         CollectionTracks.Remove(col);
+                        if (CollectionTracks.Count <= 3)
+                        {
+                            IsCollectionExpanded = false;
+                        }
                         HasCollectionTracks = CollectionTracks.Count > 0;
+                        UpdateDisplayCollectionTracks();
                         OnPropertyChanged(nameof(CollectionTracksCountText));
                     }
                 }
@@ -264,6 +294,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
                         sourceTrack.IsLiked = true;
                         CollectionTracks.Add(sourceTrack);
                         HasCollectionTracks = true;
+                        UpdateDisplayCollectionTracks();
                         OnPropertyChanged(nameof(CollectionTracksCountText));
 
                         if (wave != null)
@@ -295,6 +326,8 @@ public sealed partial class ArtistViewModel : BaseViewModel
             PopularTracks.Clear();
             CollectionTracks.Clear();
             WaveTracks.Clear();
+            DisplayCollectionTracks.Clear();
+            IsCollectionExpanded = false;
             AllAlbums.Clear();
             AlsoAlbums.Clear();
             DisplayAlbums.Clear();
@@ -324,6 +357,8 @@ public sealed partial class ArtistViewModel : BaseViewModel
             PopularTracks.Clear();
             CollectionTracks.Clear();
             WaveTracks.Clear();
+            DisplayCollectionTracks.Clear();
+            IsCollectionExpanded = false;
             AllAlbums.Clear();
             AlsoAlbums.Clear();
             DisplayAlbums.Clear();
@@ -381,11 +416,29 @@ public sealed partial class ArtistViewModel : BaseViewModel
                 }
             }
 
+            // Fetch user liked tracks to find collection tracks for this artist
+            List<Track> artistCollectionTracks = new();
+            try
+            {
+                var allLiked = await _musicService.GetLikedTracksAsync().ConfigureAwait(false);
+                string currentArtistName = briefInfo?.Artist?.Name ?? ArtistName;
+                artistCollectionTracks = allLiked
+                    .Where(t => (t.Artists != null && t.Artists.Any(a => a.Id == artistId)) ||
+                                (!string.IsNullOrWhiteSpace(currentArtistName) && t.ArtistNames.Contains(currentArtistName, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] Collection tracks warning: {ex.Message}");
+            }
+
             RunOnUi(() =>
             {
                 PopularTracks.Clear();
                 CollectionTracks.Clear();
                 WaveTracks.Clear();
+                DisplayCollectionTracks.Clear();
+                IsCollectionExpanded = false;
                 HasCollectionTracks = false;
                 HasWaveTracks = false;
                 AllAlbums.Clear();
@@ -563,6 +616,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
                     CollectionTracks.Add(ct);
                 }
                 HasCollectionTracks = CollectionTracks.Count > 0;
+                UpdateDisplayCollectionTracks();
                 OnPropertyChanged(nameof(CollectionTracksCountText));
                 _playbackCoordinator.Sync(CollectionTracks);
 
@@ -653,6 +707,27 @@ public sealed partial class ArtistViewModel : BaseViewModel
         return false;
     }
 
+    private void UpdateDisplayCollectionTracks()
+    {
+        DisplayCollectionTracks.Clear();
+        var items = IsCollectionExpanded ? CollectionTracks : CollectionTracks.Take(3);
+        foreach (var track in items)
+        {
+            DisplayCollectionTracks.Add(track);
+        }
+        _playbackCoordinator.Sync(DisplayCollectionTracks);
+        OnPropertyChanged(nameof(CanExpandCollection));
+        OnPropertyChanged(nameof(CollectionExpandText));
+        OnPropertyChanged(nameof(CollectionExpandGlyph));
+    }
+
+    [RelayCommand]
+    public void ToggleCollectionExpand()
+    {
+        IsCollectionExpanded = !IsCollectionExpanded;
+        UpdateDisplayCollectionTracks();
+    }
+
     [RelayCommand]
     public async Task PlayCollectionTracksAsync()
     {
@@ -711,10 +786,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
 
         if (!track.Available)
         {
-            var isEn = Loc?.CurrentLanguage == "en";
-            App.GetService<PlayerBarViewModel>()?.ShowToast(isEn
-                ? "This track will be available on the album's release day"
-                : "Этот трек станет доступен в день выхода альбома");
+            App.GetService<PlayerBarViewModel>()?.ShowToast(track.UnavailableTooltip);
             return;
         }
 

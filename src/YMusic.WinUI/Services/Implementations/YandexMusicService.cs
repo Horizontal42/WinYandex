@@ -1924,7 +1924,7 @@ public sealed partial class YandexMusicService : IYandexMusicService
             return (cached.Url, cached.Quality);
         }
 
-        // If Lossless is preferred (or HighestBitrate), try requesting true FLAC from get-file-info first
+        // If Lossless is preferred (or HighestBitrate), try requesting true FLAC from v2/file-info or get-file-info first
         if (PreferredQuality == AudioQualityPreference.Lossless || PreferredQuality == AudioQualityPreference.HighestBitrate)
         {
             var flacResult = await TryGetLosslessStreamAsync(trackId, cancellationToken).ConfigureAwait(false);
@@ -1936,6 +1936,41 @@ public sealed partial class YandexMusicService : IYandexMusicService
                     _streamInfoCache[trackId] = (flacResult.Url, flacResult.Quality, DateTime.UtcNow.AddMinutes(50));
                     return flacResult;
                 }
+            }
+        }
+
+        string query = StreamFileInfo.CreateQuery(trackId, PreferredQuality, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        foreach (string endpoint in new[] { "resources/v2/file-info", "get-file-info" })
+        {
+            using var response = await SendRequestAsync(HttpMethod.Get, $"{endpoint}?{query}", null,
+                cancellationToken, StreamFileInfo.Client).ConfigureAwait(false);
+            if (response?.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return (null, null);
+            }
+            if (response == null || !response.IsSuccessStatusCode)
+            {
+                continue;
+            }
+
+            var fileJson = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (fileJson.Contains("not-available-for-other-regions", StringComparison.OrdinalIgnoreCase))
+            {
+                RegionRestrictionDetected?.Invoke(this, EventArgs.Empty);
+                return (null, null);
+            }
+            try
+            {
+                var stream = StreamFileInfo.Parse(fileJson);
+                if (stream.Url != null && stream.Quality != null)
+                {
+                    _streamInfoCache[trackId] = (stream.Url, stream.Quality, DateTime.UtcNow.AddMinutes(45));
+                    return stream;
+                }
+            }
+            catch (JsonException)
+            {
+                Debug.WriteLine($"[Stream] Invalid file info response from {endpoint}.");
             }
         }
 
@@ -2051,22 +2086,40 @@ public sealed partial class YandexMusicService : IYandexMusicService
             byte[] hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(rawToSign));
             string sign = Convert.ToBase64String(hash).TrimEnd('=');
 
-            string requestUrl = $"https://api.music.yandex.net/get-file-info?ts={timestamp}&trackId={trackId}&quality=lossless&codecs={codecsParam}&transports={transportsParam}&sign={Uri.EscapeDataString(sign)}";
+            string query = $"ts={timestamp}&trackId={trackId}&quality=lossless&codecs={codecsParam}&transports={transportsParam}&sign={Uri.EscapeDataString(sign)}";
 
-            using var req = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            req.Headers.Authorization = new AuthenticationHeaderValue("OAuth", _token);
-            req.Headers.Add("X-Yandex-Music-Client", "YandexMusicDesktopAppWindows/5.13.2");
+            string? json = null;
+            foreach (string endpoint in new[] { "resources/v2/file-info", "get-file-info" })
+            {
+                string requestUrl = $"https://api.music.yandex.net/{endpoint}?{query}";
+                using var req = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+                req.Headers.Authorization = new AuthenticationHeaderValue("OAuth", _token);
+                req.Headers.Add("X-Yandex-Music-Client", StreamFileInfo.Client);
 
-            using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
+                using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    continue;
+                }
+
+                json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(json))
             {
                 return (null, null);
             }
 
-            var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("result", out var resultEl) ||
-                !resultEl.TryGetProperty("downloadInfo", out var dlInfo))
+            var rootEl = doc.RootElement;
+            if (rootEl.TryGetProperty("result", out var resultEl))
+            {
+                rootEl = resultEl;
+            }
+
+            if (!rootEl.TryGetProperty("fileInfo", out var dlInfo) &&
+                !rootEl.TryGetProperty("downloadInfo", out dlInfo))
             {
                 return (null, null);
             }
@@ -2956,11 +3009,16 @@ public sealed partial class YandexMusicService : IYandexMusicService
         HttpMethod method,
         string endpoint,
         HttpContent? content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? clientHeader = null)
     {
         HttpRequestMessage CreateRequest()
         {
             var req = new HttpRequestMessage(method, endpoint);
+            if (clientHeader != null)
+            {
+                req.Headers.Add("X-Yandex-Music-Client", clientHeader);
+            }
             if (content != null)
             {
                 req.Content = content;

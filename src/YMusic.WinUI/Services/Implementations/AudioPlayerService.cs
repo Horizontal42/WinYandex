@@ -172,7 +172,10 @@ public sealed class AudioPlayerService : IAudioPlayerService
             double clamped = Math.Clamp(value, 0.0, 100.0);
             if (Math.Abs(_volume - clamped) < 0.01) return;
             _volume = clamped;
-            _mediaPlayer.Volume = _volume / 100.0;
+            double normGain = _settingsService.LoudnessNormalizationEnabled
+                ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0)
+                : 1.0;
+            _mediaPlayer.Volume = Math.Clamp((_volume / 100.0) * normGain, 0.0, 1.0);
             if (_deviceOutput != null)
             {
                 _deviceOutput.OutgoingGain = _isMuted ? 0.0 : (_volume / 100.0);
@@ -359,6 +362,10 @@ public sealed class AudioPlayerService : IAudioPlayerService
             else if (prop == nameof(ISettingsService.PreferredQuality))
             {
                 await ReloadCurrentTrackQualityAsync().ConfigureAwait(false);
+            }
+            else if (prop == nameof(ISettingsService.NormalizeVolume))
+            {
+                UpdateCurrentTrackNormalizationGain();
             }
         };
 
@@ -669,10 +676,6 @@ public sealed class AudioPlayerService : IAudioPlayerService
                     SetupEqualizerFrequencies();
                     ApplyEqualizerGains();
 
-                    _deviceOutput.EffectDefinitions.Add(_eq1);
-                    _deviceOutput.EffectDefinitions.Add(_eq2);
-                    _deviceOutput.EffectDefinitions.Add(_eq3);
-
                     try
                     {
                         _limiter = new LimiterEffectDefinition(_audioGraph);
@@ -682,7 +685,6 @@ public sealed class AudioPlayerService : IAudioPlayerService
                     {
                         LogDebug($"[Normalization] Limiter init warning: {ex.Message}");
                     }
-
                     _deviceOutput.OutgoingGain = _isMuted ? 0.0 : (_volume / 100.0);
                 }
             }
@@ -723,19 +725,51 @@ public sealed class AudioPlayerService : IAudioPlayerService
         _eq3.Bands[0].Bandwidth = 1.0;
         _eq3.Bands[1].FrequencyCenter = 16000;
         _eq3.Bands[1].Bandwidth = 1.0;
+        _eq3.Bands[2].FrequencyCenter = 16000;
+        _eq3.Bands[2].Bandwidth = 1.0;
+        _eq3.Bands[2].Gain = 1.0;
+        _eq3.Bands[3].FrequencyCenter = 16000;
+        _eq3.Bands[3].Bandwidth = 1.0;
+        _eq3.Bands[3].Gain = 1.0;
     }
 
     private void ApplyEqualizerGains()
     {
-        if (_eq1 == null || _eq2 == null || _eq3 == null) return;
+        if (_eq1 == null || _eq2 == null || _eq3 == null || _deviceOutput == null) return;
 
         try
         {
             if (!_equalizerService.IsEnabled)
             {
-                for (int i = 0; i < 4; i++) { _eq1.Bands[i].Gain = 1.0; _eq2.Bands[i].Gain = 1.0; }
-                for (int i = 0; i < 2; i++) { _eq3.Bands[i].Gain = 1.0; }
+                // Remove equalizer effects completely from the output node when disabled
+                // to bypass all 12 IIR filters and preserve bit-perfect phase linearity & transients.
+                if (_deviceOutput.EffectDefinitions.Contains(_eq1))
+                {
+                    _deviceOutput.EffectDefinitions.Remove(_eq1);
+                }
+                if (_deviceOutput.EffectDefinitions.Contains(_eq2))
+                {
+                    _deviceOutput.EffectDefinitions.Remove(_eq2);
+                }
+                if (_deviceOutput.EffectDefinitions.Contains(_eq3))
+                {
+                    _deviceOutput.EffectDefinitions.Remove(_eq3);
+                }
                 return;
+            }
+
+            // Ensure effects are attached when enabled
+            if (!_deviceOutput.EffectDefinitions.Contains(_eq1))
+            {
+                _deviceOutput.EffectDefinitions.Add(_eq1);
+            }
+            if (!_deviceOutput.EffectDefinitions.Contains(_eq2))
+            {
+                _deviceOutput.EffectDefinitions.Add(_eq2);
+            }
+            if (!_deviceOutput.EffectDefinitions.Contains(_eq3))
+            {
+                _deviceOutput.EffectDefinitions.Add(_eq3);
             }
 
             var bands = _equalizerService.Bands;
@@ -753,6 +787,8 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
                 _eq3.Bands[0].Gain = ToLinearGain(bands[8].Gain);
                 _eq3.Bands[1].Gain = ToLinearGain(bands[9].Gain);
+                _eq3.Bands[2].Gain = 1.0;
+                _eq3.Bands[3].Gain = 1.0;
             }
         }
         catch (Exception ex)
@@ -2153,6 +2189,10 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
             int totalSteps = Math.Max(10, crossfadeSeconds * 20); // 20 updates per second (50ms)
             int stepDelayMs = (crossfadeSeconds * 1000) / totalSteps;
+            if (nextTrack != null && nextTrack.R128 == null)
+            {
+                _ = FetchTrackR128Async(nextTrack, _playRequestId);
+            }
 
             for (int step = 1; step <= totalSteps; step++)
             {
@@ -2409,6 +2449,11 @@ public sealed class AudioPlayerService : IAudioPlayerService
         }
 
         _consecutivePlaybackFailures = 0;
+
+        if (track != null && track.R128 == null)
+        {
+            _ = FetchTrackR128Async(track, requestId);
+        }
 
         MediaSource? source = null;
         if (preloadedNodeToUse == null)
@@ -3127,6 +3172,31 @@ public sealed class AudioPlayerService : IAudioPlayerService
             }
         }
         catch { }
+    }
+
+    private void UpdateCurrentTrackNormalizationGain()
+    {
+        ApplyNormalizationGain();
+    }
+
+    private async Task FetchTrackR128Async(Track track, int requestId)
+    {
+        try
+        {
+            var tracks = await _yandexMusicService.GetTracksAsync(new[] { track.Id }).ConfigureAwait(false);
+            if (tracks != null && tracks.Count > 0 && tracks[0].R128 != null)
+            {
+                track.R128 = tracks[0].R128;
+                if (requestId == _playRequestId)
+                {
+                    UpdateCurrentTrackNormalizationGain();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[FetchTrackR128Async] Failed: {ex.Message}");
+        }
     }
 
     public void Dispose()
