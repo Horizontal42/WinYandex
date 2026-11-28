@@ -441,7 +441,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
         }
 
         IntPtr icon = CreateGlyphIcon(glyph, tintR, tintG, tintB);
-        if (icon != IntPtr.Zero)
+        if (icon != IntPtr.Zero && icon != _hIcon)
         {
             _iconCache[key] = icon;
         }
@@ -660,20 +660,33 @@ public sealed class TrayNotificationService : ITrayNotificationService
 
         if (_settingsService.TrackNotificationsEnabled && track != null)
         {
-            bool isForeground = _hWnd != IntPtr.Zero &&
-                                GetForegroundWindow() == _hWnd &&
-                                _appWindow != null &&
-                                _appWindow.IsVisible &&
-                                !IsIconic(_hWnd);
-
-            if (!isForeground)
+            void CheckAndNotify()
             {
-                string title = track.FullTitle;
-                string subtitle = !string.IsNullOrWhiteSpace(track.AlbumTitle)
-                    ? $"{track.ArtistNames} • {track.AlbumTitle}"
-                    : track.ArtistNames;
+                bool isForeground = _hWnd != IntPtr.Zero &&
+                                    GetForegroundWindow() == _hWnd &&
+                                    _appWindow != null &&
+                                    _appWindow.IsVisible &&
+                                    !IsIconic(_hWnd);
 
-                ShowNotification(title, subtitle);
+                if (!isForeground)
+                {
+                    string title = track.FullTitle;
+                    string subtitle = !string.IsNullOrWhiteSpace(track.AlbumTitle)
+                        ? $"{track.ArtistNames} • {track.AlbumTitle}"
+                        : track.ArtistNames;
+
+                    ShowNotification(title, subtitle);
+                }
+            }
+
+            var dq = _shellWindow?.DispatcherQueue;
+            if (dq != null && !dq.HasThreadAccess)
+            {
+                dq.TryEnqueue(CheckAndNotify);
+            }
+            else
+            {
+                CheckAndNotify();
             }
         }
     }

@@ -345,14 +345,13 @@ public sealed partial class ArtistViewModel : BaseViewModel
 
     public async Task LoadArtistByIdAsync(long artistId, string? artistName = null)
     {
-        ArtistId = artistId;
-        if (!string.IsNullOrWhiteSpace(artistName))
-        {
-            RunOnUi(() => ArtistName = artistName);
-        }
-
         RunOnUi(() =>
         {
+            ArtistId = artistId;
+            if (!string.IsNullOrWhiteSpace(artistName))
+            {
+                ArtistName = artistName;
+            }
             IsLiked = _musicService.IsArtistLiked(artistId);
             PopularTracks.Clear();
             CollectionTracks.Clear();
@@ -416,24 +415,10 @@ public sealed partial class ArtistViewModel : BaseViewModel
                 }
             }
 
-            // Fetch user liked tracks to find collection tracks for this artist
-            List<Track> artistCollectionTracks = new();
-            try
-            {
-                var allLiked = await _musicService.GetLikedTracksAsync().ConfigureAwait(false);
-                string currentArtistName = briefInfo?.Artist?.Name ?? ArtistName;
-                artistCollectionTracks = allLiked
-                    .Where(t => (t.Artists != null && t.Artists.Any(a => a.Id == artistId)) ||
-                                (!string.IsNullOrWhiteSpace(currentArtistName) && t.ArtistNames.Contains(currentArtistName, StringComparison.OrdinalIgnoreCase)))
-                    .ToList();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] Collection tracks warning: {ex.Message}");
-            }
-
             RunOnUi(() =>
             {
+                if (ArtistId != artistId) return;
+
                 PopularTracks.Clear();
                 CollectionTracks.Clear();
                 WaveTracks.Clear();
@@ -446,6 +431,8 @@ public sealed partial class ArtistViewModel : BaseViewModel
                 DisplayAlbums.Clear();
 
                 OnPropertyChanged(nameof(CollectionTracksCountText));
+                OnPropertyChanged(nameof(CanExpandCollection));
+                OnPropertyChanged(nameof(CollectionExpandText));
                 OnPropertyChanged(nameof(WaveTracksCountText));
 
                 if (briefInfo?.Artist != null)

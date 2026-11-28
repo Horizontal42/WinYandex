@@ -63,6 +63,8 @@ public sealed class NavigationService : INavigationService
         {
             try
             {
+                playlistsVm.SelectedCategoryIndex = 1; // Albums tab
+
                 async System.Threading.Tasks.Task LoadAsync()
                 {
                     try
@@ -158,6 +160,8 @@ public sealed class NavigationService : INavigationService
         {
             try
             {
+                playlistsVm.SelectedCategoryIndex = 0; // Playlists tab
+
                 async System.Threading.Tasks.Task LoadAsync()
                 {
                     try

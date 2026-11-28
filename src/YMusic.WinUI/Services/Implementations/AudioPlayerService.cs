@@ -758,18 +758,22 @@ public sealed class AudioPlayerService : IAudioPlayerService
                 return;
             }
 
-            // Ensure effects are attached when enabled
+            // Ensure equalizer effects are attached BEFORE limiter so limiter remains last in chain
+            int insertIndex = (_limiter != null && _deviceOutput.EffectDefinitions.Contains(_limiter))
+                ? _deviceOutput.EffectDefinitions.IndexOf(_limiter)
+                : _deviceOutput.EffectDefinitions.Count;
+
             if (!_deviceOutput.EffectDefinitions.Contains(_eq1))
             {
-                _deviceOutput.EffectDefinitions.Add(_eq1);
+                _deviceOutput.EffectDefinitions.Insert(insertIndex++, _eq1);
             }
             if (!_deviceOutput.EffectDefinitions.Contains(_eq2))
             {
-                _deviceOutput.EffectDefinitions.Add(_eq2);
+                _deviceOutput.EffectDefinitions.Insert(insertIndex++, _eq2);
             }
             if (!_deviceOutput.EffectDefinitions.Contains(_eq3))
             {
-                _deviceOutput.EffectDefinitions.Add(_eq3);
+                _deviceOutput.EffectDefinitions.Insert(insertIndex, _eq3);
             }
 
             var bands = _equalizerService.Bands;
@@ -1344,6 +1348,16 @@ public sealed class AudioPlayerService : IAudioPlayerService
         if (!await _advanceLock.WaitAsync(0)) { LogDebug("NextAsync blocked by _advanceLock"); return; }
         try
         {
+            await NextInternalAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _advanceLock.Release();
+        }
+    }
+
+    private async Task NextInternalAsync()
+    {
         LogDebug("NextAsync passed debounce -> advancing track");
 
         CancelActiveCrossfade();
@@ -1399,11 +1413,6 @@ public sealed class AudioPlayerService : IAudioPlayerService
         if (trackToPlay != null)
         {
             await LoadAndPlayTrackAsync(trackToPlay).ConfigureAwait(false);
-        }
-        }
-        finally
-        {
-            _advanceLock.Release();
         }
     }
 
@@ -2165,6 +2174,8 @@ public sealed class AudioPlayerService : IAudioPlayerService
             {
                 _orderIndex = nextOrderIndex;
             }
+            Interlocked.Increment(ref _trackGeneration);
+            int crossfadeReqId = Interlocked.Increment(ref _playRequestId);
             _currentTrack = nextTrack;
             _currentQuality = quality;
             CurrentTrackChanged?.Invoke(this, nextTrack);
@@ -2184,14 +2195,15 @@ public sealed class AudioPlayerService : IAudioPlayerService
             PositionChanged?.Invoke(this, TimeSpan.Zero);
             UpdateSmtcTimeline(TimeSpan.Zero, effectiveNextDur);
 
-            double currentNormGain = _settingsService.LoudnessNormalizationEnabled ? (oldTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0) : 1.0;
-            double nextNormGain = _settingsService.LoudnessNormalizationEnabled ? (nextTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0) : 1.0;
+            bool normEnabled = _settingsService.LoudnessNormalizationEnabled || _settingsService.NormalizeVolume;
+            double currentNormGain = normEnabled ? (oldTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0) : 1.0;
+            double nextNormGain = normEnabled ? nextTrack.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) : 1.0;
 
             int totalSteps = Math.Max(10, crossfadeSeconds * 20); // 20 updates per second (50ms)
             int stepDelayMs = (crossfadeSeconds * 1000) / totalSteps;
-            if (nextTrack != null && nextTrack.R128 == null)
+            if (nextTrack.R128 == null)
             {
-                _ = FetchTrackR128Async(nextTrack, _playRequestId);
+                _ = FetchTrackR128Async(nextTrack, crossfadeReqId);
             }
 
             for (int step = 1; step <= totalSteps; step++)
@@ -2321,6 +2333,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
     private async Task LoadAndPlayTrackAsync(Track track, TimeSpan? startPosition = null)
     {
+        if (track == null) return;
         LogDebug($"LoadAndPlayTrackAsync: '{track.FullTitle}' (Id={track.Id})");
         CancelActiveCrossfade();
         Interlocked.Increment(ref _trackGeneration);
@@ -2338,7 +2351,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
         UpdateSmtcMetadata(track);
         RequestSaveState();
 
-        if (_currentPlaybackMode == PlaybackMode.Wave && track != null)
+        if (_currentPlaybackMode == PlaybackMode.Wave)
         {
             _yandexMusicService.RecordPlayedWaveTrack(track);
         }
@@ -2443,14 +2456,14 @@ public sealed class AudioPlayerService : IAudioPlayerService
                     return;
                 }
 
-                await NextAsync().ConfigureAwait(false);
+                await NextInternalAsync().ConfigureAwait(false);
             }
             return;
         }
 
         _consecutivePlaybackFailures = 0;
 
-        if (track != null && track.R128 == null)
+        if (track.R128 == null)
         {
             _ = FetchTrackR128Async(track, requestId);
         }
@@ -2998,7 +3011,8 @@ public sealed class AudioPlayerService : IAudioPlayerService
     {
         try
         {
-            double targetGain = _settingsService.LoudnessNormalizationEnabled
+            bool normEnabled = _settingsService.LoudnessNormalizationEnabled || _settingsService.NormalizeVolume;
+            double targetGain = normEnabled
                 ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0)
                 : 1.0;
 

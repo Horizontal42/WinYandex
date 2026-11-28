@@ -1933,7 +1933,11 @@ public sealed partial class YandexMusicService : IYandexMusicService
                 if (PreferredQuality == AudioQualityPreference.Lossless ||
                     string.Equals(flacResult.Quality.Codec, "flac", StringComparison.OrdinalIgnoreCase))
                 {
-                    _streamInfoCache[trackId] = (flacResult.Url, flacResult.Quality, DateTime.UtcNow.AddMinutes(50));
+                    bool isLocalProxy = flacResult.Url.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase);
+                    if (!isLocalProxy)
+                    {
+                        _streamInfoCache[trackId] = (flacResult.Url, flacResult.Quality, DateTime.UtcNow.AddMinutes(50));
+                    }
                     return flacResult;
                 }
             }
@@ -2086,23 +2090,28 @@ public sealed partial class YandexMusicService : IYandexMusicService
             byte[] hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(rawToSign));
             string sign = Convert.ToBase64String(hash).TrimEnd('=');
 
-            string query = $"ts={timestamp}&trackId={trackId}&quality=lossless&codecs={codecsParam}&transports={transportsParam}&sign={Uri.EscapeDataString(sign)}";
+            string query = $"ts={timestamp}&trackId={Uri.EscapeDataString(trackId)}&quality=lossless&codecs={Uri.EscapeDataString(codecsParam)}&transports={Uri.EscapeDataString(transportsParam)}&sign={Uri.EscapeDataString(sign)}";
 
             string? json = null;
             foreach (string endpoint in new[] { "resources/v2/file-info", "get-file-info" })
             {
-                string requestUrl = $"https://api.music.yandex.net/{endpoint}?{query}";
-                using var req = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-                req.Headers.Authorization = new AuthenticationHeaderValue("OAuth", _token);
-                req.Headers.Add("X-Yandex-Music-Client", StreamFileInfo.Client);
-
-                using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
+                using var resp = await SendRequestAsync(HttpMethod.Get, $"{endpoint}?{query}", null,
+                    cancellationToken, StreamFileInfo.Client).ConfigureAwait(false);
+                if (resp?.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    return (null, null);
+                }
+                if (resp == null || !resp.IsSuccessStatusCode)
                 {
                     continue;
                 }
 
                 json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (json.Contains("not-available-for-other-regions", StringComparison.OrdinalIgnoreCase))
+                {
+                    RegionRestrictionDetected?.Invoke(this, EventArgs.Empty);
+                    return (null, null);
+                }
                 break;
             }
 
@@ -2113,22 +2122,38 @@ public sealed partial class YandexMusicService : IYandexMusicService
 
             using var doc = JsonDocument.Parse(json);
             var rootEl = doc.RootElement;
-            if (rootEl.TryGetProperty("result", out var resultEl))
+            if (rootEl.ValueKind == JsonValueKind.Object && rootEl.TryGetProperty("result", out var resultEl))
             {
                 rootEl = resultEl;
             }
 
-            if (!rootEl.TryGetProperty("fileInfo", out var dlInfo) &&
-                !rootEl.TryGetProperty("downloadInfo", out dlInfo))
+            if (rootEl.ValueKind != JsonValueKind.Object ||
+                (!rootEl.TryGetProperty("fileInfo", out var dlInfo) &&
+                 !rootEl.TryGetProperty("downloadInfo", out dlInfo)) ||
+                dlInfo.ValueKind != JsonValueKind.Object)
             {
                 return (null, null);
             }
 
-            string? codec = dlInfo.TryGetProperty("codec", out var cProp) ? cProp.GetString() : null;
-            string? transport = dlInfo.TryGetProperty("transport", out var tProp) ? tProp.GetString() : null;
-            string? streamUrl = dlInfo.TryGetProperty("url", out var uProp) ? uProp.GetString() : null;
-            string? keyHex = dlInfo.TryGetProperty("key", out var kProp) ? kProp.GetString() : null;
-            int bitrate = dlInfo.TryGetProperty("bitrate", out var bProp) && bProp.TryGetInt32(out int bVal) ? bVal : 0;
+            string? codec = dlInfo.TryGetProperty("codec", out var cProp) && cProp.ValueKind == JsonValueKind.String ? cProp.GetString() : null;
+            string? transport = dlInfo.TryGetProperty("transport", out var tProp) && tProp.ValueKind == JsonValueKind.String ? tProp.GetString() : null;
+            string? streamUrl = dlInfo.TryGetProperty("url", out var uProp) && uProp.ValueKind == JsonValueKind.String ? uProp.GetString() : null;
+            if (string.IsNullOrWhiteSpace(streamUrl) && dlInfo.TryGetProperty("urls", out var urlsProp) && urlsProp.ValueKind == JsonValueKind.Array)
+            {
+                streamUrl = urlsProp.EnumerateArray()
+                    .Where(x => x.ValueKind == JsonValueKind.String)
+                    .Select(x => x.GetString())
+                    .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u));
+            }
+            string? keyHex = dlInfo.TryGetProperty("key", out var kProp) && kProp.ValueKind == JsonValueKind.String ? kProp.GetString() : null;
+            int bitrate = 0;
+            if (dlInfo.TryGetProperty("bitrate", out var bProp))
+            {
+                if (bProp.ValueKind == JsonValueKind.Number)
+                    bProp.TryGetInt32(out bitrate);
+                else if (bProp.ValueKind == JsonValueKind.String)
+                    int.TryParse(bProp.GetString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out bitrate);
+            }
 
             if (string.IsNullOrWhiteSpace(streamUrl)) return (null, null);
 
@@ -2143,7 +2168,8 @@ public sealed partial class YandexMusicService : IYandexMusicService
                 return (proxyUrl, q);
             }
 
-            if (string.Equals(codec, "flac", StringComparison.OrdinalIgnoreCase) &&
+            if ((string.Equals(codec, "flac-mp4", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(codec, "flac", StringComparison.OrdinalIgnoreCase)) &&
                 string.Equals(transport, "raw", StringComparison.OrdinalIgnoreCase))
             {
                 var q = new StreamAudioQuality { Codec = "flac", BitrateInKbps = 1411 };
