@@ -793,7 +793,7 @@
                                         </Border>
                                         <TextBlock Text="{x:Bind Title, Mode=OneWay}" FontWeight="Bold" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1" />
                                         <TextBlock Text="{x:Bind FormattedReleaseDate, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource AccentFillColorDefaultBrush}" FontWeight="SemiBold" Visibility="{x:Bind IsPreSave, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                        <TextBlock Text="{x:Bind Year, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind IsPreSave, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}" />
+                                        <TextBlock Text="{x:Bind DisplayReleaseDateOrYear, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind IsPreSave, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}" />
                                         <TextBlock Text="{x:Bind FormattedTrackCount, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                                     </StackPanel>
                                 </Button>

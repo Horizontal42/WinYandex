@@ -188,6 +188,12 @@ public sealed partial class Album : ObservableObject
     }
 
     [JsonIgnore]
+    public string DisplayReleaseDateOrYear =>
+        !string.IsNullOrWhiteSpace(ReleaseDate)
+            ? FormattedReleaseDate
+            : (Year.HasValue ? Year.Value.ToString() : string.Empty);
+
+    [JsonIgnore]
     public string PlayActionText
     {
         get

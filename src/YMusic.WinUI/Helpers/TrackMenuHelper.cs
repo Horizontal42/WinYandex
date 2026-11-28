@@ -543,6 +543,11 @@ public static class TrackMenuHelper
             AddDetailRow(GetLoc("TrackDetails_TrackTitle", isEn ? "Title:" : "Название:"), track.FullTitle);
             AddDetailRow(GetLoc("TrackDetails_Artist", isEn ? "Artist:" : "Исполнитель:"), track.ArtistNames);
             AddDetailRow(GetLoc("TrackDetails_Album", isEn ? "Album:" : "Альбом:"), albumInfo);
+            var primaryAlbum = track.Albums?.FirstOrDefault();
+            if (primaryAlbum != null && !string.IsNullOrWhiteSpace(primaryAlbum.DisplayReleaseDateOrYear))
+            {
+                AddDetailRow(GetLoc("TrackDetails_ReleaseDate", isEn ? "Release Date:" : "Дата выхода:"), primaryAlbum.DisplayReleaseDateOrYear);
+            }
             AddDetailRow(GetLoc("TrackDetails_Duration", isEn ? "Duration:" : "Длительность:"), track.FormattedDuration);
             string? addedAt = track.FormattedAddedAt;
             if (string.IsNullOrWhiteSpace(addedAt))

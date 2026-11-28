@@ -421,7 +421,10 @@ public sealed partial class ExploreViewModel : BaseViewModel
         DetailDescription = !string.IsNullOrWhiteSpace(album.Description) ? album.Description : (!string.IsNullOrWhiteSpace(album.Genre) ? $"Genre: {album.Genre}" : string.Empty);
         DetailCoverUrl = album.CoverUrl;
         DetailTypeBadge = Loc?.CurrentLanguage == "en" ? "ALBUM" : "АЛЬБОМ";
-        DetailMeta = album.FormattedYearAndTracks;
+        string initialDate = album.DisplayReleaseDateOrYear;
+        DetailMeta = !string.IsNullOrWhiteSpace(initialDate)
+            ? $"{initialDate} • {album.FormattedTrackCount}"
+            : album.FormattedTrackCount;
         IsDetailPinned = _pinnedItemsService.IsAlbumPinned(album.Id);
         album.IsPinned = IsDetailPinned;
         album.IsLiked = _musicService.IsAlbumLiked(album.Id);
@@ -470,8 +473,11 @@ public sealed partial class ExploreViewModel : BaseViewModel
                 }
 
                 var totalSpan = TimeSpan.FromMilliseconds(totalMs);
-                string yearStr = album.Year.HasValue ? $"{album.Year.Value} • " : string.Empty;
-                DetailMeta = $"{yearStr}{PluralizationHelper.FormatTrackCount(_allDetailTracks.Count)} • {PluralizationHelper.FormatDuration(totalSpan)}";
+                var targetAlbum = fullAlbum ?? album;
+                string releaseDateStr = !string.IsNullOrWhiteSpace(targetAlbum.DisplayReleaseDateOrYear)
+                    ? $"{targetAlbum.DisplayReleaseDateOrYear} • "
+                    : string.Empty;
+                DetailMeta = $"{releaseDateStr}{PluralizationHelper.FormatTrackCount(_allDetailTracks.Count)} • {PluralizationHelper.FormatDuration(totalSpan)}";
 
                 DetailSearchFilter = string.Empty;
                 ApplyDetailFilter();
