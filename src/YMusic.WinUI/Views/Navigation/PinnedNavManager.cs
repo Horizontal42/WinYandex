@@ -285,17 +285,13 @@ public sealed class PinnedNavManager : IDisposable
                 _pinnedNavItems.Add(navItem);
             }
 
-            if (!string.IsNullOrEmpty(selectedTag) && !selectedTag.StartsWith("playlist:") && !selectedTag.StartsWith("album:"))
+            if (!string.IsNullOrEmpty(selectedTag))
             {
                 var matching = _navView.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag?.ToString() == selectedTag);
                 if (matching != null)
                 {
                     _navView.SelectedItem = matching;
                 }
-            }
-            else if (!string.IsNullOrEmpty(selectedTag))
-            {
-                _navView.SelectedItem = null;
             }
         }
         finally
@@ -685,6 +681,7 @@ public sealed class PinnedNavManager : IDisposable
 
         if (!wasDragging)
         {
+            _lastDragEndTime = DateTime.UtcNow;
             ResetDragState();
 
             if (clickRecord != null)
@@ -725,6 +722,11 @@ public sealed class PinnedNavManager : IDisposable
 
     private void Card_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
+        if (!_isDraggingPinned)
+        {
+            ResetDragState();
+            return;
+        }
         CompleteDropOrClick(sender as UIElement, e.Pointer);
         e.Handled = true;
     }

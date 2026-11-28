@@ -58,18 +58,18 @@ public sealed class CredentialStorageService : ICredentialStorageService
     {
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string localDir = Path.Combine(localAppData, "YMusic");
-        Directory.CreateDirectory(localDir);
+        try { Directory.CreateDirectory(localDir); } catch { }
         _localSessionPath = Path.Combine(localDir, "session.json");
 
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string roamingDir = Path.Combine(appData, "YMusic");
-        Directory.CreateDirectory(roamingDir);
+        try { Directory.CreateDirectory(roamingDir); } catch { }
         _roamingSessionPath = Path.Combine(roamingDir, "session.json");
 
         // UserProfile directory is OUTSIDE the MSIX container sandbox and survives rebuilds/redeploys
         string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string profileDir = Path.Combine(userProfile, ".ymusic");
-        Directory.CreateDirectory(profileDir);
+        try { Directory.CreateDirectory(profileDir); } catch { }
         _userProfileSessionPath = Path.Combine(profileDir, "session.json");
 
         LoadInitialCredentials();
@@ -367,6 +367,8 @@ public sealed class CredentialStorageService : ICredentialStorageService
             catch { }
 
             PurgeTokenFromEnvFiles();
+            EnvironmentConfig.Remove("YANDEX_TOKEN");
+            EnvironmentConfig.Remove("YANDEX_MUSIC_TOKEN");
         }
     }
 

@@ -267,8 +267,18 @@ public sealed class UpdateService : IUpdateService
         }
         catch { }
 
-        string fileName = update.AssetName ?? $"WinYandex-v{update.LatestVersion}-Setup.exe";
-        string filePath = Path.Combine(updatesDir, fileName);
+        string rawName = update.AssetName ?? $"WinYandex-v{update.LatestVersion}-Setup.exe";
+        string fileName = Path.GetFileName(rawName);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            fileName = $"WinYandex-v{update.LatestVersion}-Setup.exe";
+        }
+        string baseFull = Path.GetFullPath(updatesDir) + Path.DirectorySeparatorChar;
+        string filePath = Path.GetFullPath(Path.Combine(updatesDir, fileName));
+        if (!filePath.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new System.Security.SecurityException("Invalid update asset filename.");
+        }
 
         // 1. Try to obtain expected SHA-256 hash from release checksum asset
         if (string.IsNullOrWhiteSpace(update.ExpectedSha256) && !string.IsNullOrWhiteSpace(update.ChecksumAssetUrl))
@@ -428,14 +438,19 @@ public sealed class UpdateService : IUpdateService
                 // Spawn a detached delayed background command to delete the installer after installation
                 try
                 {
-                    Process.Start(new ProcessStartInfo
+                    var psi = new ProcessStartInfo
                     {
-                        FileName = "cmd.exe",
-                        Arguments = $"/c timeout /t 90 /nobreak >nul & del /f /q \"{installerFilePath}\"",
+                        FileName = "powershell.exe",
                         CreateNoWindow = true,
                         UseShellExecute = false,
                         WindowStyle = ProcessWindowStyle.Hidden
-                    });
+                    };
+                    psi.ArgumentList.Add("-NoProfile");
+                    psi.ArgumentList.Add("-NonInteractive");
+                    psi.ArgumentList.Add("-Command");
+                    psi.ArgumentList.Add("Start-Sleep -Seconds 90; Remove-Item -LiteralPath $args[0] -Force -ErrorAction SilentlyContinue");
+                    psi.ArgumentList.Add(installerFilePath);
+                    Process.Start(psi);
                 }
                 catch { }
             }

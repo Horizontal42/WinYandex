@@ -86,6 +86,21 @@ public sealed partial class GameOverlayWindow : Window
             _eqTimer.Stop();
             HideWindow();
         };
+
+        Closed += (s, e) =>
+        {
+            try
+            {
+                _hideTimer.Stop();
+                _eqTimer.Stop();
+                _fadeStoryboard?.Stop();
+                if (_hWnd != IntPtr.Zero && _subclassDelegate != null)
+                {
+                    RemoveWindowSubclass(_hWnd, _subclassDelegate, (UIntPtr)101);
+                }
+            }
+            catch { }
+        };
     }
 
     public void ShowOverlay(Track? track, string actionBadge, bool isLiked, bool isPlaying)
@@ -368,6 +383,9 @@ public sealed partial class GameOverlayWindow : Window
 
     [DllImport("comctl32.dll", SetLastError = true)]
     private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass, IntPtr dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass);
 
     [DllImport("comctl32.dll", SetLastError = true)]
     private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);

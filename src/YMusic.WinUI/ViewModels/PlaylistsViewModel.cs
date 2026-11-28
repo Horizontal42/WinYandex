@@ -558,7 +558,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             targetTitle,
             progress);
 
-        RunOnUi(async () =>
+        RunOnUi(() =>
         {
             IsImporting = false;
             IsImportFinished = true;
@@ -567,10 +567,10 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             ImportResultSummary = Loc?.CurrentLanguage == "en"
                 ? $"Successfully imported {result.FoundTracks} of {result.TotalTracks} tracks into \"{result.CreatedPlaylist?.Title ?? targetTitle}\"!"
                 : $"Успешно импортировано {result.FoundTracks} из {result.TotalTracks} треков в плейлист «{result.CreatedPlaylist?.Title ?? targetTitle}»!";
-
-            // Refresh user playlists
-            await LoadPlaylistsAsync();
         });
+
+        // Refresh user playlists
+        await LoadPlaylistsAsync().ConfigureAwait(false);
     }
 
     [RelayCommand]
@@ -777,7 +777,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
             if (ok)
             {
-                var matching = Playlists.Where(p => (p.Uid == target.Uid && p.Kind == target.Kind) || (p.Kind == target.Kind && p.Kind != 0)).ToList();
+                var matching = Playlists.Where(p => p.Uid == target.Uid && p.Kind == target.Kind).ToList();
                 foreach (var p in matching)
                 {
                     Playlists.Remove(p);
@@ -824,7 +824,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     {
         if (track == null || SelectedPlaylist == null || !IsSelectedPlaylistOwned) return;
 
-        int index = SelectedPlaylistTracks.IndexOf(track);
+        int index = _allSelectedTracks.IndexOf(track);
         if (index < 0) return;
 
         try
@@ -1583,8 +1583,11 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[TogglePlaylistLike Error] {ex.Message}");
-            playlist.IsLiked = !willLike;
-            OnPropertyChanged(nameof(IsDetailLiked));
+            RunOnUi(() =>
+            {
+                playlist.IsLiked = !willLike;
+                OnPropertyChanged(nameof(IsDetailLiked));
+            });
         }
     }
 
@@ -1633,10 +1636,13 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ToggleAlbumLike Error] {ex.Message}");
-            album.IsLiked = !willLike;
-            OnPropertyChanged(nameof(IsDetailLiked));
-            OnPropertyChanged(nameof(DetailPlayButtonText));
-            OnPropertyChanged(nameof(DetailPlayButtonGlyph));
+            RunOnUi(() =>
+            {
+                album.IsLiked = !willLike;
+                OnPropertyChanged(nameof(IsDetailLiked));
+                OnPropertyChanged(nameof(DetailPlayButtonText));
+                OnPropertyChanged(nameof(DetailPlayButtonGlyph));
+            });
         }
     }
 

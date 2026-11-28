@@ -421,8 +421,19 @@ public sealed partial class ExplorePage : Page
         }
     }
 
-    private void TrackTitle_Click(object sender, RoutedEventArgs e)
+    private async void TrackTitle_Click(object sender, RoutedEventArgs e)
     {
+        if (ViewModel.IsDetailOpen && ViewModel.ActiveAlbum != null && sender is FrameworkElement elem && elem.Tag is Track trk)
+        {
+            if (!trk.Available)
+            {
+                App.GetService<PlayerBarViewModel>()?.ShowToast(trk.UnavailableTooltip);
+                return;
+            }
+            await ViewModel.PlayTrackCommand.ExecuteAsync(trk);
+            return;
+        }
+
         TrackAlbum_Click(sender, e);
     }
 

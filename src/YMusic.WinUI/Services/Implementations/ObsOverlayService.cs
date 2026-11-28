@@ -225,20 +225,36 @@ public sealed class ObsOverlayService : IObsOverlayService
         string sseData = $"data: {json}\n\n";
         byte[] bytes = Encoding.UTF8.GetBytes(sseData);
 
+        List<HttpListenerResponse> snapshot;
         lock (_sseLock)
         {
-            for (int i = _sseClients.Count - 1; i >= 0; i--)
+            if (_sseClients.Count == 0) return;
+            snapshot = _sseClients.ToList();
+        }
+
+        List<HttpListenerResponse>? dead = null;
+        foreach (var response in snapshot)
+        {
+            try
             {
-                var response = _sseClients[i];
-                try
+                response.OutputStream.Write(bytes, 0, bytes.Length);
+                response.OutputStream.Flush();
+            }
+            catch
+            {
+                try { response.Close(); } catch { }
+                dead ??= new List<HttpListenerResponse>();
+                dead.Add(response);
+            }
+        }
+
+        if (dead != null)
+        {
+            lock (_sseLock)
+            {
+                foreach (var d in dead)
                 {
-                    response.OutputStream.Write(bytes, 0, bytes.Length);
-                    response.OutputStream.Flush();
-                }
-                catch
-                {
-                    try { response.Close(); } catch { }
-                    _sseClients.RemoveAt(i);
+                    _sseClients.Remove(d);
                 }
             }
         }
@@ -268,24 +284,24 @@ public sealed class ObsOverlayService : IObsOverlayService
     {
         var request = context.Request;
         var response = context.Response;
-
-        // CORS headers for all responses
-        response.Headers.Add("Access-Control-Allow-Origin", "*");
-        response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
-        response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
-
-        if (request.HttpMethod.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
-        {
-            response.StatusCode = 204;
-            response.Close();
-            return;
-        }
-
-        string path = request.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "";
-        if (string.IsNullOrEmpty(path)) path = "/";
+        string path = "";
 
         try
         {
+            // CORS headers for all responses
+            response.Headers.Add("Access-Control-Allow-Origin", "*");
+            response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
+            response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
+
+            if (request.HttpMethod.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
+            {
+                response.StatusCode = 204;
+                response.Close();
+                return;
+            }
+
+            path = request.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "";
+            if (string.IsNullOrEmpty(path)) path = "/";
             switch (path)
             {
                 case "":

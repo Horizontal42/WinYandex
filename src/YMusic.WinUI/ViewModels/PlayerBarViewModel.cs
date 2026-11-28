@@ -505,6 +505,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
                     SelectedQualityPreference = _settingsService.PreferredQuality;
                     QualityBadge = SelectedQualityPreference switch
                     {
+                        AudioQualityPreference.Lossless => "FLAC",
                         AudioQualityPreference.AacPreferred => "AAC",
                         AudioQualityPreference.Mp3Preferred => "320k",
                         _ => "HQ"
@@ -697,6 +698,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             IsCurrentTrackDisliked = track != null && _musicService.IsTrackDisliked(track.Id);
             if (track == null)
             {
+                _lyricsCts?.Cancel();
                 IsNowPlayingDrawerOpen = false;
                 IsPlaying = false;
             }
@@ -1104,7 +1106,9 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         OnPropertyChanged(nameof(QueueHeaderText));
         OnPropertyChanged(nameof(ClearQueueText));
         OnPropertyChanged(nameof(UpNextLabelText));
+        OnPropertyChanged(nameof(PlayedTracksLabelText));
         OnPropertyChanged(nameof(CurrentTrackLabelText));
+        OnPropertyChanged(nameof(LyricsBadgeText));
         OnPropertyChanged(nameof(QueueEmptyText));
         OnPropertyChanged(nameof(QueueDrawerTooltip));
     }

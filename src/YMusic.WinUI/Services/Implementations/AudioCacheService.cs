@@ -93,9 +93,12 @@ public sealed class AudioCacheService : IAudioCacheService
         }
     }
 
+    private readonly bool _ownsHttpClient;
+
     public AudioCacheService(ISettingsService settingsService, HttpClient? httpClient = null)
     {
         _settingsService = settingsService;
+        _ownsHttpClient = httpClient == null;
         _httpClient = httpClient ?? new HttpClient(YandexBypassProxy.CreateHandler(TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(15)))
         {
             Timeout = TimeSpan.FromMinutes(2)
@@ -525,6 +528,7 @@ public sealed class AudioCacheService : IAudioCacheService
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (!_activeDownloads.TryAdd(trackId, cts))
         {
+            cts.Dispose();
             return null; // Already being downloaded
         }
 
@@ -810,10 +814,13 @@ public sealed class AudioCacheService : IAudioCacheService
 
         foreach (var kvp in _activeDownloads)
         {
-            try { kvp.Value.Cancel(); kvp.Value.Dispose(); } catch { }
+            try { kvp.Value.Cancel(); } catch { }
         }
         _activeDownloads.Clear();
         _downloadSemaphore.Dispose();
-        _httpClient.Dispose();
+        if (_ownsHttpClient)
+        {
+            _httpClient.Dispose();
+        }
     }
 }

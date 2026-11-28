@@ -203,13 +203,23 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
         }
     }
 
+    private bool _disposed;
+
     private void OnFileSystemChanged(object sender, FileSystemEventArgs e)
     {
-        _debounceTimer?.Dispose();
-        _debounceTimer = new Timer(_ =>
+        lock (_lock)
         {
-            ReloadThemesInternal();
-        }, null, 250, Timeout.Infinite);
+            if (_disposed) return;
+            _debounceTimer?.Dispose();
+            _debounceTimer = new Timer(_ =>
+            {
+                lock (_lock)
+                {
+                    if (_disposed) return;
+                }
+                ReloadThemesInternal();
+            }, null, 250, Timeout.Infinite);
+        }
     }
 
     public CustomTheme? GetThemeById(string idOrKey)
@@ -264,7 +274,17 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
 
                 if (ext is ".wytheme" or ".zip")
                 {
-                    string targetDir = Path.Combine(ThemesDirectory, SanitizeFileName(fileName));
+                    string safeName = SanitizeFileName(fileName);
+                    if (string.IsNullOrWhiteSpace(safeName))
+                    {
+                        safeName = $"theme_{Guid.NewGuid():N}";
+                    }
+                    string baseFull = Path.GetFullPath(ThemesDirectory) + Path.DirectorySeparatorChar;
+                    string targetDir = Path.GetFullPath(Path.Combine(ThemesDirectory, safeName));
+                    if (!targetDir.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
                     if (Directory.Exists(targetDir))
                     {
                         Directory.Delete(targetDir, true);
@@ -335,11 +355,32 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(url)) return null;
+            if (string.IsNullOrWhiteSpace(url) ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                uri.Scheme != Uri.UriSchemeHttps)
+            {
+                return null;
+            }
 
-            byte[] data = await s_httpClient.GetByteArrayAsync(url);
-            string tempFile = Path.Combine(Path.GetTempPath(), $"theme_{Guid.NewGuid():N}" + (url.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ".json" : ".wytheme"));
-            await File.WriteAllBytesAsync(tempFile, data);
+            const long MaxThemeBytes = 25 * 1024 * 1024;
+            using var resp = await s_httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.Content.Headers.ContentLength > MaxThemeBytes) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            long total = 0;
+            while ((read = await stream.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > MaxThemeBytes) return null;
+                ms.Write(buffer, 0, read);
+            }
+
+            string tempFile = Path.Combine(Path.GetTempPath(), $"theme_{Guid.NewGuid():N}" + (uri.AbsolutePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ".json" : ".wytheme"));
+            await File.WriteAllBytesAsync(tempFile, ms.ToArray()).ConfigureAwait(false);
 
             var imported = await ImportThemeFileAsync(tempFile);
             try { File.Delete(tempFile); } catch { }
@@ -625,12 +666,18 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
     private static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();
-        return new string(name.Where(c => !invalid.Contains(c)).ToArray());
+        string cleaned = new string(name.Where(c => !invalid.Contains(c) && c != '/' && c != '\\').ToArray()).Trim().Trim('.');
+        return cleaned;
     }
 
     public void Dispose()
     {
-        _watcher?.Dispose();
-        _debounceTimer?.Dispose();
+        lock (_lock)
+        {
+            _disposed = true;
+            _watcher?.Dispose();
+            _debounceTimer?.Dispose();
+            _debounceTimer = null;
+        }
     }
 }

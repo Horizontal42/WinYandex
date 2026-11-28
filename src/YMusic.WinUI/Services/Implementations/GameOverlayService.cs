@@ -99,16 +99,24 @@ public sealed class GameOverlayService : IGameOverlayService
         {
             if (_mainWindowHandle != IntPtr.Zero)
             {
-                if (_settingsService.GlobalHotkeysEnabled)
+                void ApplyHotkeys()
                 {
-                    SetWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId, IntPtr.Zero);
-                    RegisterHotkeys(_mainWindowHandle);
+                    if (_disposed) return;
+                    if (_settingsService.GlobalHotkeysEnabled)
+                    {
+                        SetWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId, IntPtr.Zero);
+                        RegisterHotkeys(_mainWindowHandle);
+                    }
+                    else
+                    {
+                        UnregisterHotkeys(_mainWindowHandle);
+                        RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
+                    }
                 }
-                else
-                {
-                    UnregisterHotkeys(_mainWindowHandle);
-                    RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
-                }
+
+                var dq = App.MainDispatcherQueue;
+                if (dq != null && !dq.HasThreadAccess) dq.TryEnqueue(ApplyHotkeys);
+                else ApplyHotkeys();
             }
         }
         else if (propName == nameof(ISettingsService.GameOverlayEnabled))
@@ -149,7 +157,15 @@ public sealed class GameOverlayService : IGameOverlayService
 
     public void HideOverlay()
     {
-        _overlayWindow?.HideWindow();
+        var dq = App.MainDispatcherQueue;
+        if (dq != null && !dq.HasThreadAccess)
+        {
+            dq.TryEnqueue(() => _overlayWindow?.HideWindow());
+        }
+        else
+        {
+            _overlayWindow?.HideWindow();
+        }
     }
 
     private void RegisterHotkeys(IntPtr hWnd)
@@ -287,21 +303,24 @@ public sealed class GameOverlayService : IGameOverlayService
             _audioPlayer.CurrentTrackChanged -= OnTrackChanged;
             _settingsService.SettingChanged -= OnSettingChanged;
 
-            if (_mainWindowHandle != IntPtr.Zero)
-            {
-                UnregisterHotkeys(_mainWindowHandle);
-                RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
-            }
-
-            App.MainDispatcherQueue?.TryEnqueue(() =>
+            void CleanupUi()
             {
                 try
                 {
+                    if (_mainWindowHandle != IntPtr.Zero)
+                    {
+                        UnregisterHotkeys(_mainWindowHandle);
+                        RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
+                    }
                     _overlayWindow?.Close();
                     _overlayWindow = null;
                 }
                 catch { }
-            });
+            }
+
+            var dq = App.MainDispatcherQueue;
+            if (dq != null && !dq.HasThreadAccess) dq.TryEnqueue(CleanupUi);
+            else CleanupUi();
         }
         catch (Exception ex)
         {

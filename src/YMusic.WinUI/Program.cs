@@ -28,8 +28,9 @@ public static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic", "startup.log");
-        void Log(string msg) { try { File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] [PID:{Process.GetCurrentProcess().Id}] {msg}\n"); } catch { } }
+        string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic");
+        string logPath = Path.Combine(logDir, "startup.log");
+        void Log(string msg) { try { Directory.CreateDirectory(logDir); File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] [PID:{Process.GetCurrentProcess().Id}] {msg}\n"); } catch { } }
 
         Log("Main entered.");
 
@@ -129,10 +130,15 @@ public static class Program
 
             // An instance is already running. Allow foreground activation and redirect.
             AllowSetForegroundWindow(ASFW_ANY);
+            bool completed = false;
             var redirectTask = mainInstance.RedirectActivationToAsync(args).AsTask();
-            bool completed = redirectTask.Wait(2500);
+            try
+            {
+                completed = redirectTask.Wait(2500);
+            }
+            catch { }
 
-            if (completed)
+            if (completed && redirectTask.IsCompletedSuccessfully)
             {
                 return true;
             }

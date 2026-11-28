@@ -31,7 +31,9 @@ public partial class App : Application
     {
         try
         {
-            string logPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic", "startup.log");
+            string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic");
+            System.IO.Directory.CreateDirectory(logDir);
+            string logPath = System.IO.Path.Combine(logDir, "startup.log");
             System.IO.File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}\n");
         }
         catch { }

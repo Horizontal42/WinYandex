@@ -56,25 +56,31 @@ public sealed class PinnedItemsService : IPinnedItemsService
         }
     }
 
+    private readonly object _saveLock = new();
+
     private void Save()
     {
-        List<PinnedItemRecord> snapshot;
+        string json;
         lock (_lock)
         {
-            snapshot = _records.ToList();
+            var data = new PinnedItemsData { Items = _records.ToList() };
+            json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
         }
 
         _ = System.Threading.Tasks.Task.Run(() =>
         {
-            try
+            lock (_saveLock)
             {
-                var data = new PinnedItemsData { Items = snapshot };
-                string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_filePath, json);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[PinnedItemsService] Error saving pinned items: {ex.Message}");
+                try
+                {
+                    string tmpPath = _filePath + ".tmp";
+                    File.WriteAllText(tmpPath, json);
+                    File.Move(tmpPath, _filePath, overwrite: true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[PinnedItemsService] Error saving pinned items: {ex.Message}");
+                }
             }
         });
     }

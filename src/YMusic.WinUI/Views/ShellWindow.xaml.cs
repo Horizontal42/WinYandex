@@ -62,7 +62,12 @@ public sealed partial class ShellWindow : Window
                     var displayArea = Microsoft.UI.Windowing.DisplayArea.GetFromPoint(pt, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
                     if (displayArea != null)
                     {
-                        AppWindow.Move(pt);
+                        var wa = displayArea.WorkArea;
+                        if (pt.X >= wa.X - 50 && pt.X <= wa.X + wa.Width - 100 &&
+                            pt.Y >= wa.Y - 20 && pt.Y <= wa.Y + wa.Height - 100)
+                        {
+                            AppWindow.Move(pt);
+                        }
                     }
                 }
                 catch { }
@@ -118,7 +123,14 @@ public sealed partial class ShellWindow : Window
                 else if (e.Key == Windows.System.VirtualKey.Space && rootElement.XamlRoot != null)
                 {
                     var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(rootElement.XamlRoot);
-                    if (focused is not TextBox && focused is not PasswordBox && focused is not AutoSuggestBox && focused is not RichEditBox)
+                    if (focused is not TextBox &&
+                        focused is not PasswordBox &&
+                        focused is not AutoSuggestBox &&
+                        focused is not RichEditBox &&
+                        focused is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase &&
+                        focused is not Slider &&
+                        focused is not ToggleSwitch &&
+                        focused is not ComboBox)
                     {
                         if (ViewModel.PlayerBar.HasTrack)
                         {
@@ -155,6 +167,10 @@ public sealed partial class ShellWindow : Window
                     }
                     else if (e.Key == Windows.System.VirtualKey.F || e.Key == Windows.System.VirtualKey.K)
                     {
+                        if (ViewModel.PlayerBar.IsNowPlayingDrawerOpen)
+                        {
+                            ViewModel.PlayerBar.IsNowPlayingDrawerOpen = false;
+                        }
                         NavigateToTag("Search");
                         NavAutoSuggestBox?.Focus(FocusState.Programmatic);
                         e.Handled = true;
@@ -310,29 +326,23 @@ public sealed partial class ShellWindow : Window
             }
             catch { }
 
-            // Dispose audio graph, OBS server, Discord RPC and game overlay asynchronously
-            // so that teardown never deadlocks or blocks the UI thread on exit
-            _ = System.Threading.Tasks.Task.Run(() =>
+            try { _pinnedNavManager.Dispose(); } catch { }
+            try { App.GetService<IGameOverlayService>()?.Dispose(); } catch { }
+
+            // Dispose audio graph, OBS server, and Discord RPC with bounded wait so teardown completes cleanly
+            var teardownTask = System.Threading.Tasks.Task.Run(() =>
             {
                 try { App.GetService<IDiscordRpcService>()?.Dispose(); } catch { }
                 try { App.GetService<IObsOverlayService>()?.Dispose(); } catch { }
-                try { App.GetService<IGameOverlayService>()?.Dispose(); } catch { }
                 try { App.GetService<IAudioPlayerService>()?.Dispose(); } catch { }
             });
-
-            try
-            {
-                _pinnedNavManager.Dispose();
-            }
-            catch { }
+            try { teardownTask.Wait(800); } catch { }
 
             try
             {
                 Application.Current.Exit();
             }
             catch { }
-
-            Environment.Exit(0);
         };
 
         App.GetService<INavigationService>().Initialize(this);
@@ -346,21 +356,28 @@ public sealed partial class ShellWindow : Window
 
     private async void InitializeNavigation()
     {
-        var settingsService = App.GetService<ISettingsService>();
-        ApplyTheme(settingsService.AppTheme);
-        ApplyFont(settingsService.AppFont);
-
-        await ViewModel.InitializeAsync();
-
-        if (ViewModel.IsAuthenticated)
+        try
         {
-            NavView.SelectedItem = NavItemExplore;
-            NavigateToTag("Explore");
+            var settingsService = App.GetService<ISettingsService>();
+            ApplyTheme(settingsService.AppTheme);
+            ApplyFont(settingsService.AppFont);
+
+            await ViewModel.InitializeAsync();
+
+            if (ViewModel.IsAuthenticated)
+            {
+                NavView.SelectedItem = NavItemExplore;
+                NavigateToTag("Explore");
+            }
+            else
+            {
+                NavView.SelectedItem = NavItemAccount;
+                NavigateToTag("Account");
+            }
         }
-        else
+        catch (Exception ex)
         {
-            NavView.SelectedItem = NavItemAccount;
-            NavigateToTag("Account");
+            System.Diagnostics.Debug.WriteLine($"[InitializeNavigation Error] {ex}");
         }
     }
 

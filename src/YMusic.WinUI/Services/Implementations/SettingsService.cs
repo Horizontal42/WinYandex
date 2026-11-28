@@ -809,33 +809,36 @@ public sealed class SettingsService : ISettingsService
 
     public void SaveWindowPlacement(int width, int height, int? x, int? y, bool isMaximized)
     {
-        bool changed = false;
-        if (!isMaximized && width >= 900 && height >= 600)
+        lock (_lock)
         {
-            if (_settings.WindowWidth != width || _settings.WindowHeight != height)
+            bool changed = false;
+            if (!isMaximized && width >= 900 && height >= 600)
             {
-                _settings.WindowWidth = width;
-                _settings.WindowHeight = height;
+                if (_settings.WindowWidth != width || _settings.WindowHeight != height)
+                {
+                    _settings.WindowWidth = width;
+                    _settings.WindowHeight = height;
+                    changed = true;
+                }
+                if (x.HasValue && y.HasValue && (_settings.WindowPositionX != x || _settings.WindowPositionY != y))
+                {
+                    _settings.WindowPositionX = x;
+                    _settings.WindowPositionY = y;
+                    changed = true;
+                }
+            }
+
+            if (_settings.IsWindowMaximized != isMaximized)
+            {
+                _settings.IsWindowMaximized = isMaximized;
                 changed = true;
             }
-            if (x.HasValue && y.HasValue && (_settings.WindowPositionX != x || _settings.WindowPositionY != y))
+
+            if (changed)
             {
-                _settings.WindowPositionX = x;
-                _settings.WindowPositionY = y;
-                changed = true;
+                _windowPlacementDebounceTimer ??= new System.Threading.Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
+                _windowPlacementDebounceTimer.Change(1000, Timeout.Infinite);
             }
-        }
-
-        if (_settings.IsWindowMaximized != isMaximized)
-        {
-            _settings.IsWindowMaximized = isMaximized;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            _windowPlacementDebounceTimer ??= new System.Threading.Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
-            _windowPlacementDebounceTimer.Change(1000, Timeout.Infinite);
         }
     }
 
@@ -887,7 +890,9 @@ public sealed class SettingsService : ISettingsService
             try
             {
                 string json = JsonSerializer.Serialize(_settings, JsonOptions);
-                File.WriteAllText(_filePath, json);
+                string tmpPath = _filePath + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, _filePath, overwrite: true);
             }
             catch (Exception ex)
             {

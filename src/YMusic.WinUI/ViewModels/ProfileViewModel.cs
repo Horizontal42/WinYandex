@@ -1697,9 +1697,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 LikedTracksCount = likedCount;
                 PlaylistsCount = playlistsCount;
                 PinnedItemsCount = pinnedCount;
+                SaveCachedProfile();
             });
-
-            SaveCachedProfile();
         }
         catch (Exception ex)
         {

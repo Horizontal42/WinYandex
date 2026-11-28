@@ -753,7 +753,7 @@
                                   Visibility="{x:Bind ViewModel.HasDisplayAlbums, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <VariableSizedWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" ItemWidth="195" ItemHeight="265" />
+                                <VariableSizedWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" ItemWidth="212" ItemHeight="265" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>

@@ -760,12 +760,14 @@ public sealed partial class YandexMusicService
             }
 
             var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
             using var reg = cancellationToken.Register(() =>
             {
                 try { process.Kill(); } catch { }
             });
 
-            string output = await outputTask.ConfigureAwait(false);
+            await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);
+            string output = outputTask.Result;
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
 
             if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output))

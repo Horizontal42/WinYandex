@@ -175,6 +175,7 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
     private void UserControl_Unloaded(object sender, RoutedEventArgs e)
     {
+        _coverTransitionId++;
         ViewModel.ActiveLyricChanged -= ViewModel_ActiveLyricChanged;
         LyricsListView.VerticalOffsetChanged -= LyricsListView_VerticalOffsetChanged;
         _programmaticScrollResetTimer?.Stop();
@@ -326,10 +327,12 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
         UpdateFullscreenIcon();
         string? hdUrl = ViewModel.HdCoverUrl;
-        if (!string.IsNullOrEmpty(hdUrl) && (CoverImageCurrent.Source == null || !string.Equals(_currentDisplayedCoverUrl, hdUrl, StringComparison.OrdinalIgnoreCase)))
+        if (!string.IsNullOrEmpty(hdUrl) &&
+            Uri.TryCreate(hdUrl, UriKind.Absolute, out var hdUri) &&
+            (CoverImageCurrent.Source == null || !string.Equals(_currentDisplayedCoverUrl, hdUrl, StringComparison.OrdinalIgnoreCase)))
         {
             _currentDisplayedCoverUrl = hdUrl;
-            var bmp = new BitmapImage(new Uri(hdUrl))
+            var bmp = new BitmapImage(hdUri)
             {
                 DecodePixelWidth = 500,
                 DecodePixelType = DecodePixelType.Logical

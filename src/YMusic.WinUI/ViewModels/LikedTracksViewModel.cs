@@ -115,9 +115,9 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
 
                         var query = SearchFilter?.Trim();
                         bool matches = string.IsNullOrWhiteSpace(query) ||
-                            trackToAdd.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                            trackToAdd.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                            trackToAdd.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase);
+                            (trackToAdd.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                            (trackToAdd.ArtistNames?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                            (trackToAdd.AlbumTitle?.Contains(query, StringComparison.OrdinalIgnoreCase) == true);
 
                         if (matches)
                         {
@@ -147,46 +147,55 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         };
     }
 
+    private volatile int _loadGeneration;
+
     [RelayCommand]
     public async Task LoadTracksAsync()
     {
-        string? userId = _credentialStorage.GetUserId();
-        if (string.IsNullOrWhiteSpace(userId))
-        {
-            var profile = await _musicService.GetAccountStatusAsync();
-            if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
-            {
-                userId = profile.UserId;
-                _credentialStorage.SaveUserId(userId);
-            }
-            else
-            {
-                SetError("User ID not available. Please log in.");
-                return;
-            }
-        }
-
+        int gen = Interlocked.Increment(ref _loadGeneration);
         SetBusy(true);
         ClearError();
 
         try
         {
+            string? userId = _credentialStorage.GetUserId();
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                var profile = await _musicService.GetAccountStatusAsync();
+                if (gen != _loadGeneration) return;
+                if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
+                {
+                    userId = profile.UserId;
+                    _credentialStorage.SaveUserId(userId);
+                }
+                else
+                {
+                    SetError("User ID not available. Please log in.");
+                    return;
+                }
+            }
+
             var likedIds = await _musicService.GetLikedTrackIdsAsync(userId);
+            if (gen != _loadGeneration) return;
             if (likedIds.Count == 0)
             {
                 RunOnUi(() =>
                 {
+                    if (gen != _loadGeneration) return;
                     _allTracks.Clear();
                     FilteredTracks.Clear();
                     TotalTrackCount = 0;
+                    HasLoaded = true;
                 });
                 return;
             }
 
             var tracks = await _musicService.GetTracksAsync(likedIds);
+            if (gen != _loadGeneration) return;
 
             RunOnUi(() =>
             {
+                if (gen != _loadGeneration) return;
                 _allTracks.Clear();
                 _allTracks.AddRange(tracks);
                 TotalTrackCount = _allTracks.Count;
@@ -196,11 +205,17 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
-            SetError($"Failed to load liked tracks: {ex.Message}");
+            if (gen == _loadGeneration)
+            {
+                SetError($"Failed to load liked tracks: {ex.Message}");
+            }
         }
         finally
         {
-            SetBusy(false);
+            if (gen == _loadGeneration)
+            {
+                SetBusy(false);
+            }
         }
     }
 
@@ -217,9 +232,9 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         var filtered = string.IsNullOrWhiteSpace(query)
             ? _allTracks
             : _allTracks.Where(t =>
-                t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase));
+                (t.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                (t.ArtistNames?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                (t.AlbumTitle?.Contains(query, StringComparison.OrdinalIgnoreCase) == true));
 
         foreach (var track in filtered)
         {

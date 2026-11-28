@@ -554,8 +554,13 @@ public sealed class FckCensorService : IFckCensorService
             string ext = Path.GetExtension(sourceFilePath);
             if (string.IsNullOrWhiteSpace(ext)) ext = ".mp3";
 
-            string destFileName = $"{trackId}{ext}";
-            string destFilePath = Path.Combine(_tracksDir, destFileName);
+            string safeTrackId = new string(trackId.Where(c => !Path.GetInvalidFileNameChars().Contains(c) && c != '/' && c != '\\' && c != '.').ToArray());
+            if (string.IsNullOrWhiteSpace(safeTrackId)) return false;
+
+            string destFileName = $"{safeTrackId}{ext}";
+            string baseFull = Path.GetFullPath(_tracksDir) + Path.DirectorySeparatorChar;
+            string destFilePath = Path.GetFullPath(Path.Combine(_tracksDir, destFileName));
+            if (!destFilePath.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase)) return false;
 
             File.Copy(sourceFilePath, destFilePath, true);
 

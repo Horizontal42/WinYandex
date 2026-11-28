@@ -604,13 +604,19 @@ public sealed partial class ExploreViewModel : BaseViewModel
         bool targetLiked = !(track.IsLiked || _musicService.IsTrackLiked(track.Id));
         track.IsLiked = targetLiked;
 
-        if (targetLiked)
+        try
         {
-            await _musicService.LikeTrackAsync(track.Id).ConfigureAwait(false);
+            bool ok = targetLiked
+                ? await _musicService.LikeTrackAsync(track.Id).ConfigureAwait(false)
+                : await _musicService.UnlikeTrackAsync(track.Id).ConfigureAwait(false);
+            if (!ok)
+            {
+                RunOnUi(() => track.IsLiked = !targetLiked);
+            }
         }
-        else
+        catch
         {
-            await _musicService.UnlikeTrackAsync(track.Id).ConfigureAwait(false);
+            RunOnUi(() => track.IsLiked = !targetLiked);
         }
     }
 
@@ -654,11 +660,14 @@ public sealed partial class ExploreViewModel : BaseViewModel
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[Explore TogglePlaylistLike Error] {ex.Message}");
-            playlist.IsLiked = !willLike;
-            if (ActivePlaylist != null && ActivePlaylist.Uid == playlist.Uid && ActivePlaylist.Kind == playlist.Kind)
+            RunOnUi(() =>
             {
-                IsDetailLiked = !willLike;
-            }
+                playlist.IsLiked = !willLike;
+                if (ActivePlaylist != null && ActivePlaylist.Uid == playlist.Uid && ActivePlaylist.Kind == playlist.Kind)
+                {
+                    IsDetailLiked = !willLike;
+                }
+            });
         }
     }
 
@@ -687,11 +696,14 @@ public sealed partial class ExploreViewModel : BaseViewModel
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[Explore ToggleAlbumLike Error] {ex.Message}");
-            album.IsLiked = !willLike;
-            if (ActiveAlbum?.Id == album.Id)
+            RunOnUi(() =>
             {
-                IsDetailLiked = !willLike;
-            }
+                album.IsLiked = !willLike;
+                if (ActiveAlbum?.Id == album.Id)
+                {
+                    IsDetailLiked = !willLike;
+                }
+            });
         }
     }
 

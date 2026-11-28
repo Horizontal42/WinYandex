@@ -70,14 +70,21 @@ public static class ArtistNavigationHelper
                     var target = artist;
                     item.Click += async (_, _) =>
                     {
-                        onBeforeNavigate?.Invoke();
-                        if (target.Id > 0)
+                        try
                         {
-                            await navService.NavigateToArtistAsync(target);
+                            onBeforeNavigate?.Invoke();
+                            if (target.Id > 0)
+                            {
+                                await navService.NavigateToArtistAsync(target);
+                            }
+                            else if (!string.IsNullOrWhiteSpace(target.Name))
+                            {
+                                navService.NavigateToSearch(target.Name);
+                            }
                         }
-                        else if (!string.IsNullOrWhiteSpace(target.Name))
+                        catch (Exception ex)
                         {
-                            navService.NavigateToSearch(target.Name);
+                            System.Diagnostics.Debug.WriteLine($"[ArtistNavigationHelper] Navigation error: {ex.Message}");
                         }
                     };
                     flyout.Items.Add(item);

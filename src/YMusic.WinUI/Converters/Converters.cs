@@ -35,10 +35,14 @@ public sealed class BoolToAccentBrushConverter : IValueConverter
     {
         if (value is bool b && b)
         {
-            return (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+            return Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var acc) && acc is Brush ab
+                ? ab
+                : new SolidColorBrush(Microsoft.UI.Colors.DeepSkyBlue);
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var sec) && sec is Brush sb
+            ? sb
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -53,10 +57,14 @@ public sealed class RepeatToAccentBrushConverter : IValueConverter
     {
         if (value is RepeatMode mode && mode != RepeatMode.None)
         {
-            return (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+            return Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var acc) && acc is Brush ab
+                ? ab
+                : new SolidColorBrush(Microsoft.UI.Colors.DeepSkyBlue);
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var sec) && sec is Brush sb
+            ? sb
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -195,7 +203,9 @@ public sealed class BoolToLikeBrushConverter : IValueConverter
             return LikedBrush;
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var res) && res is Brush bRes
+            ? bRes
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -603,7 +613,9 @@ public sealed class BoolToPreSaveBadgeBackgroundConverter : IValueConverter
             return PreSaveBrush;
         }
 
-        return (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("SubtleFillColorSecondaryBrush", out var res) && res is Brush bRes
+            ? bRes
+            : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotImplementedException();
@@ -620,7 +632,9 @@ public sealed class BoolToPreSaveBadgeForegroundConverter : IValueConverter
             return LavenderBrush;
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var res) && res is Brush bRes
+            ? bRes
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotImplementedException();

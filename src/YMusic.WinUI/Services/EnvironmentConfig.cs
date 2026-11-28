@@ -5,7 +5,8 @@ namespace YMusic.WinUI.Services;
 public static class EnvironmentConfig
 {
     private static readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
-    private static bool _isLoaded;
+    private static readonly object _lock = new();
+    private static volatile bool _isLoaded;
 
     public static string YandexClientId => Get("YANDEX_CLIENT_ID", "23cabbbdc6cd418abb4b39c32c41195d");
 
@@ -13,9 +14,12 @@ public static class EnvironmentConfig
     {
         EnsureLoaded();
 
-        if (_values.TryGetValue(key, out var val) && !string.IsNullOrWhiteSpace(val))
+        lock (_lock)
         {
-            return val;
+            if (_values.TryGetValue(key, out var val) && !string.IsNullOrWhiteSpace(val))
+            {
+                return val;
+            }
         }
 
         string? envVal = Environment.GetEnvironmentVariable(key);
@@ -27,6 +31,15 @@ public static class EnvironmentConfig
         return defaultValue;
     }
 
+    public static void Remove(string key)
+    {
+        lock (_lock)
+        {
+            _values.Remove(key);
+        }
+        try { Environment.SetEnvironmentVariable(key, null); } catch { }
+    }
+
     public static void EnsureLoaded()
     {
         if (_isLoaded)
@@ -34,7 +47,12 @@ public static class EnvironmentConfig
             return;
         }
 
-        _isLoaded = true;
+        lock (_lock)
+        {
+            if (_isLoaded)
+            {
+                return;
+            }
 
         var searchDirectories = new List<string>
         {
@@ -89,6 +107,9 @@ public static class EnvironmentConfig
             {
                 // Continue searching
             }
+        }
+
+        _isLoaded = true;
         }
     }
 

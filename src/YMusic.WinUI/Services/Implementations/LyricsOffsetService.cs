@@ -81,24 +81,30 @@ public sealed class LyricsOffsetService : ILyricsOffsetService
         }
     }
 
+    private readonly object _saveLock = new();
+
     private void Save()
     {
-        Dictionary<string, double> snapshot;
+        string json;
         lock (_lock)
         {
-            snapshot = new Dictionary<string, double>(_userOffsets, StringComparer.OrdinalIgnoreCase);
+            json = JsonSerializer.Serialize(_userOffsets, new JsonSerializerOptions { WriteIndented = true });
         }
 
         _ = System.Threading.Tasks.Task.Run(() =>
         {
-            try
+            lock (_saveLock)
             {
-                string json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_filePath, json);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[LyricsOffsetService] Save error: {ex.Message}");
+                try
+                {
+                    string tmpPath = _filePath + ".tmp";
+                    File.WriteAllText(tmpPath, json);
+                    File.Move(tmpPath, _filePath, overwrite: true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[LyricsOffsetService] Save error: {ex.Message}");
+                }
             }
         });
     }

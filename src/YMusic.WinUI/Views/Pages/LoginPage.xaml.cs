@@ -30,7 +30,17 @@ public sealed partial class LoginPage : Page
 
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
+        _isEmbeddedOAuthCancelled = true;
         StopClipboardListener();
+        try
+        {
+            if (OAuthWebView.CoreWebView2 != null)
+            {
+                OAuthWebView.CoreWebView2.SourceChanged -= OnWebViewSourceChanged;
+                OAuthWebView.CoreWebView2.Stop();
+            }
+        }
+        catch { }
     }
 
     private void SignInWithBrowserButton_Click(object sender, RoutedEventArgs e)
@@ -106,13 +116,17 @@ public sealed partial class LoginPage : Page
         }
     }
 
+    private bool _isCheckingClipboard;
+    private bool _isEmbeddedOAuthCancelled;
+
     private async Task<bool> CheckClipboardForTokenAsync(bool showErrorIfNotFound)
     {
-        if (_isLoggingIn)
+        if (_isLoggingIn || _isCheckingClipboard)
         {
             return false;
         }
 
+        _isCheckingClipboard = true;
         try
         {
             var dataPackage = Clipboard.GetContent();
@@ -138,6 +152,10 @@ public sealed partial class LoginPage : Page
         catch
         {
             // Ignore transient clipboard access errors
+        }
+        finally
+        {
+            _isCheckingClipboard = false;
         }
 
         return false;
@@ -168,12 +186,14 @@ public sealed partial class LoginPage : Page
     private async void SignInWithEmbeddedButton_Click(object sender, RoutedEventArgs e)
     {
         _isLoggingIn = false;
+        _isEmbeddedOAuthCancelled = false;
         OAuthOverlay.Visibility = Visibility.Visible;
         WebViewProgressRing.IsActive = true;
 
         try
         {
             await OAuthWebView.EnsureCoreWebView2Async();
+            if (_isEmbeddedOAuthCancelled) return;
             OAuthWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
             OAuthWebView.CoreWebView2.SourceChanged -= OnWebViewSourceChanged;
             OAuthWebView.CoreWebView2.SourceChanged += OnWebViewSourceChanged;
@@ -188,6 +208,7 @@ public sealed partial class LoginPage : Page
 
     private void CancelOAuthButton_Click(object sender, RoutedEventArgs e)
     {
+        _isEmbeddedOAuthCancelled = true;
         OAuthOverlay.Visibility = Visibility.Collapsed;
         try
         {

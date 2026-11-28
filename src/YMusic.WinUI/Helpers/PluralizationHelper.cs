@@ -39,11 +39,12 @@ public static class PluralizationHelper
     public static string FormatDuration(TimeSpan span)
     {
         bool isEn = IsEnglish;
-        if (span.Hours > 0)
+        int totalHours = (int)span.TotalHours;
+        if (totalHours > 0)
         {
             return isEn
-                ? $"{span.Hours} hr {span.Minutes} min"
-                : $"{span.Hours} ч {span.Minutes} мин";
+                ? $"{totalHours} hr {span.Minutes} min"
+                : $"{totalHours} ч {span.Minutes} мин";
         }
 
         return isEn ? $"{span.Minutes} min" : $"{span.Minutes} мин";

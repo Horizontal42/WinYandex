@@ -527,6 +527,7 @@ public sealed partial class WaveViewModel : BaseViewModel
     {
         var targetPreset = preset ?? SelectedPreset;
         SelectedPreset = targetPreset;
+        int gen = Interlocked.Increment(ref _waveGeneration);
 
         SetBusy(true);
         ClearError();
@@ -541,15 +542,13 @@ public sealed partial class WaveViewModel : BaseViewModel
                 targetPreset.StationTag,
                 seeds: targetPreset.Seeds).ConfigureAwait(false);
 
+            if (gen != _waveGeneration) return;
+
             if (stationResult?.Sequence == null || stationResult.Sequence.Count == 0)
             {
                 SetError("Could not retrieve tracks from station. Please try again.");
                 return;
             }
-
-            _currentBatchId = stationResult.BatchId;
-            _isWaveActive = true;
-            _audioPlayer.CurrentPlaybackMode = PlaybackMode.Wave;
 
             var tracks = stationResult.Sequence
                 .Where(item => item.Track != null)
@@ -567,6 +566,10 @@ public sealed partial class WaveViewModel : BaseViewModel
                 SetError("No playable tracks received in station response.");
                 return;
             }
+
+            _currentBatchId = stationResult.BatchId;
+            _isWaveActive = true;
+            _audioPlayer.CurrentPlaybackMode = PlaybackMode.Wave;
 
             RunOnUi(() =>
             {
@@ -607,7 +610,10 @@ public sealed partial class WaveViewModel : BaseViewModel
         }
         finally
         {
-            SetBusy(false);
+            if (gen == _waveGeneration)
+            {
+                SetBusy(false);
+            }
         }
     }
 
@@ -616,6 +622,7 @@ public sealed partial class WaveViewModel : BaseViewModel
     {
         track ??= _audioPlayer.CurrentTrack;
         if (track == null) return;
+        int gen = Interlocked.Increment(ref _waveGeneration);
 
         var isEn = Loc?.CurrentLanguage == "en";
         var trackTitle = !string.IsNullOrWhiteSpace(track.Title) ? track.Title : "Трек";
@@ -734,7 +741,10 @@ public sealed partial class WaveViewModel : BaseViewModel
         }
         finally
         {
-            SetBusy(false);
+            if (gen == _waveGeneration)
+            {
+                SetBusy(false);
+            }
         }
     }
 
@@ -844,7 +854,7 @@ public sealed partial class WaveViewModel : BaseViewModel
         // Remove tracks up to and including the clicked one from UpcomingTracks
         RunOnUi(() =>
         {
-            for (int i = 0; i <= index; i++)
+            for (int i = 0; i <= index && UpcomingTracks.Count > 0; i++)
             {
                 UpcomingTracks.RemoveAt(0);
             }
@@ -982,9 +992,11 @@ public sealed partial class WaveViewModel : BaseViewModel
         CheckReplenishWave(track.Id);
     }
 
+    private volatile int _waveGeneration;
+
     private void CheckReplenishWave(string currentTrackId)
     {
-        if (_isReplenishing)
+        if (_isReplenishing || !_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave)
         {
             return;
         }
@@ -996,15 +1008,22 @@ public sealed partial class WaveViewModel : BaseViewModel
         if (queueCount - currentIndex <= 3)
         {
             _isReplenishing = true;
+            var preset = SelectedPreset;
+            int gen = _waveGeneration;
             _ = Task.Run(async () =>
             {
                 try
                 {
                     var result = await _musicService.GetRotorStationTracksAsync(
-                        SelectedPreset.StationType,
-                        SelectedPreset.StationTag,
+                        preset.StationType,
+                        preset.StationTag,
                         currentTrackId,
-                        seeds: SelectedPreset.Seeds).ConfigureAwait(false);
+                        seeds: preset.Seeds).ConfigureAwait(false);
+
+                    if (!_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave || gen != _waveGeneration)
+                    {
+                        return;
+                    }
 
                     if (result?.Sequence != null && result.Sequence.Count > 0)
                     {
@@ -1021,17 +1040,18 @@ public sealed partial class WaveViewModel : BaseViewModel
                             .ToList();
 
                         // Client-side guarantee for instrumental station: filter out any tracks with lyrics
-                        if (string.Equals(SelectedPreset.StationTag, "instrumental", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(preset.StationTag, "instrumental", StringComparison.OrdinalIgnoreCase))
                         {
                             newTracks = newTracks.Where(t => !t.HasLyricsOnYandex).ToList();
                         }
 
-                        if (newTracks.Count > 0)
+                        if (newTracks.Count > 0 && _isWaveActive && _audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave && gen == _waveGeneration)
                         {
                             _audioPlayer.AppendToQueue(newTracks);
 
                             RunOnUi(() =>
                             {
+                                if (!_isWaveActive || gen != _waveGeneration) return;
                                 foreach (var nt in newTracks)
                                 {
                                     UpcomingTracks.Add(nt);
