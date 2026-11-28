@@ -166,9 +166,9 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 {
                     parts.Add(SelectedAlbum.FormattedReleaseDate);
                 }
-                else if (SelectedAlbum.Year.HasValue)
+                else if (!string.IsNullOrWhiteSpace(SelectedAlbum.DisplayReleaseDateOrYear))
                 {
-                    parts.Add(SelectedAlbum.Year.Value.ToString());
+                    parts.Add(SelectedAlbum.DisplayReleaseDateOrYear);
                 }
 
                 if (!string.IsNullOrWhiteSpace(SelectedAlbum.Genre))
