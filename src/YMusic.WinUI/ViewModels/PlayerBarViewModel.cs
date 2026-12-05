@@ -1550,11 +1550,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         try
         {
             var waveVm = App.GetService<WaveViewModel>();
-            _ = _musicService.SendRotorFeedbackAsync(
-                "dislike",
-                waveVm.SelectedPreset?.StationType ?? "user",
-                waveVm.SelectedPreset?.StationTag ?? "onyourwave",
-                track.Id);
+            waveVm.NotifyTrackDisliked(track);
 
             IsCurrentTrackDisliked = true;
             IsCurrentTrackLiked = false;

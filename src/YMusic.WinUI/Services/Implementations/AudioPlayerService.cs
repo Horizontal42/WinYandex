@@ -315,6 +315,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
     }
 
     public event EventHandler<Track?>? CurrentTrackChanged;
+    public event EventHandler<(Track Track, double PlayedSeconds, bool WasSkipped)>? TrackEnded;
     event EventHandler<StreamAudioQuality?>? IAudioPlayerService.CurrentQualityChanged
     {
         add => CurrentQualityChanged += value;
@@ -1341,14 +1342,21 @@ public sealed class AudioPlayerService : IAudioPlayerService
         }
     }
 
-    public async Task NextAsync()
+    public Task NextAsync() => NextInternalAsync(isNaturalEnd: false);
+
+    private async Task NextInternalAsync(bool isNaturalEnd)
     {
         LogDebug("NextAsync entered");
-        if (!CheckNavDebounce()) return;
+        if (!isNaturalEnd && !CheckNavDebounce()) return;
         if (!await _advanceLock.WaitAsync(0)) { LogDebug("NextAsync blocked by _advanceLock"); return; }
         try
         {
-            await NextInternalAsync().ConfigureAwait(false);
+            var endedTrack = _currentTrack;
+            double playedSeconds = isNaturalEnd
+                ? (Duration.TotalSeconds > 0 ? Duration.TotalSeconds : Position.TotalSeconds)
+                : Position.TotalSeconds;
+
+            await NextCoreAsync(endedTrack, playedSeconds, isNaturalEnd).ConfigureAwait(false);
         }
         finally
         {
@@ -1356,7 +1364,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
         }
     }
 
-    private async Task NextInternalAsync()
+    private async Task NextCoreAsync(Track? endedTrack = null, double playedSeconds = 0, bool isNaturalEnd = false)
     {
         LogDebug("NextAsync passed debounce -> advancing track");
 
@@ -1371,10 +1379,15 @@ public sealed class AudioPlayerService : IAudioPlayerService
                 return;
             }
 
+            if (endedTrack != null)
+            {
+                TrackEnded?.Invoke(this, (endedTrack, Math.Max(0, playedSeconds), !isNaturalEnd));
+            }
+
             int nextOrderIndex = _orderIndex + 1;
             if (nextOrderIndex >= _playOrder.Count)
             {
-                if (_repeatMode == RepeatMode.All)
+                if (_repeatMode == RepeatMode.All && CurrentPlaybackMode != PlaybackMode.Wave)
                 {
                     nextOrderIndex = 0;
                 }
@@ -1444,20 +1457,26 @@ public sealed class AudioPlayerService : IAudioPlayerService
             }
 
             Debug.WriteLine($"[AudioPlayerService] Album ended. Starting Wave for {stationType}:{stationTag}...");
-            var stationResult = await _yandexMusicService.GetRotorStationTracksAsync(stationType, stationTag).ConfigureAwait(false);
+            var stationResult = await _yandexMusicService.StartRotorSessionAsync(new[] { $"{stationType}:{stationTag}" }).ConfigureAwait(false)
+                ?? await _yandexMusicService.GetRotorStationTracksAsync(stationType, stationTag).ConfigureAwait(false);
 
             // If album station returned no tracks, fallback to track wave or user onyourwave
             if ((stationResult?.Sequence == null || stationResult.Sequence.Count == 0) && stationType == "album")
             {
                 stationType = "track";
                 stationTag = lastTrack.Id;
-                stationResult = await _yandexMusicService.GetRotorStationTracksAsync(stationType, stationTag).ConfigureAwait(false);
+                stationResult = await _yandexMusicService.StartRotorSessionAsync(new[] { $"{stationType}:{stationTag}" }).ConfigureAwait(false)
+                    ?? await _yandexMusicService.GetRotorStationTracksAsync(stationType, stationTag).ConfigureAwait(false);
             }
 
             if (stationResult?.Sequence != null && stationResult.Sequence.Count > 0)
             {
+                var existingIds = new HashSet<string>(_queue.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
                 var waveTracks = stationResult.Sequence
-                    .Where(i => i.Track != null)
+                    .Where(i => i.Track != null
+                        && i.Track.Available
+                        && !existingIds.Contains(i.Track.Id)
+                        && !_yandexMusicService.IsTrackDisliked(i.Track.Id))
                     .Select(i => i.Track!)
                     .ToList();
 
@@ -2170,6 +2189,14 @@ public sealed class AudioPlayerService : IAudioPlayerService
             _currentInputNode = nextNode;
 
             var oldTrack = _currentTrack;
+            double finishedPlayedSeconds = oldNode != null
+                ? Math.Max(0, oldNode.Position.TotalSeconds)
+                : Math.Max(0, Position.TotalSeconds);
+            if (oldTrack != null)
+            {
+                TrackEnded?.Invoke(this, (oldTrack, finishedPlayedSeconds, false));
+            }
+
             lock (_queueLock)
             {
                 _orderIndex = nextOrderIndex;
@@ -2456,7 +2483,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
                     return;
                 }
 
-                await NextInternalAsync().ConfigureAwait(false);
+                await NextCoreAsync().ConfigureAwait(false);
             }
             return;
         }
@@ -2659,7 +2686,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
 
         if (gen == _trackGeneration)
         {
-            _ = NextAsync();
+            _ = NextInternalAsync(isNaturalEnd: true);
         }
     }
 
@@ -2996,7 +3023,7 @@ public sealed class AudioPlayerService : IAudioPlayerService
             return;
         }
 
-        _ = NextAsync();
+        _ = NextInternalAsync(isNaturalEnd: true);
     }
 
     private void OnSettingsChanged(object? sender, string propName)

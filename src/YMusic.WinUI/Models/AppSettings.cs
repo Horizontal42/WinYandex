@@ -19,6 +19,12 @@ public sealed class AppSettings
     [JsonPropertyName("discordRpcEnabled")]
     public bool DiscordRpcEnabled { get; set; } = true;
 
+    [JsonPropertyName("discordRpcDetailsTemplate")]
+    public string DiscordRpcDetailsTemplate { get; set; } = "{title}";
+
+    [JsonPropertyName("discordRpcStateTemplate")]
+    public string DiscordRpcStateTemplate { get; set; } = "{artist}";
+
     [JsonPropertyName("minimizeToTrayOnClose")]
     public bool MinimizeToTrayOnClose { get; set; } = true;
 

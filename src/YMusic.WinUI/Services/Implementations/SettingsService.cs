@@ -92,6 +92,34 @@ public sealed class SettingsService : ISettingsService
         }
     }
 
+    public string DiscordRpcDetailsTemplate
+    {
+        get => string.IsNullOrWhiteSpace(_settings.DiscordRpcDetailsTemplate) ? "{title}" : _settings.DiscordRpcDetailsTemplate;
+        set
+        {
+            if (_settings.DiscordRpcDetailsTemplate != value)
+            {
+                _settings.DiscordRpcDetailsTemplate = value;
+                Save();
+                NotifyChanged(nameof(DiscordRpcDetailsTemplate));
+            }
+        }
+    }
+
+    public string DiscordRpcStateTemplate
+    {
+        get => string.IsNullOrWhiteSpace(_settings.DiscordRpcStateTemplate) ? "{artist}" : _settings.DiscordRpcStateTemplate;
+        set
+        {
+            if (_settings.DiscordRpcStateTemplate != value)
+            {
+                _settings.DiscordRpcStateTemplate = value;
+                Save();
+                NotifyChanged(nameof(DiscordRpcStateTemplate));
+            }
+        }
+    }
+
     public bool MinimizeToTrayOnClose
     {
         get => _settings.MinimizeToTrayOnClose;

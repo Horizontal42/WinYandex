@@ -26,6 +26,7 @@ public interface IAudioPlayerService : IDisposable
     PlaybackMode CurrentPlaybackMode { get; set; }
 
     event EventHandler<Track?>? CurrentTrackChanged;
+    event EventHandler<(Track Track, double PlayedSeconds, bool WasSkipped)>? TrackEnded;
     event EventHandler<StreamAudioQuality?>? CurrentQualityChanged;
     event EventHandler<bool>? IsPlayingChanged;
     event EventHandler<TimeSpan>? PositionChanged;

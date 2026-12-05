@@ -685,21 +685,43 @@
                 <StackPanel Spacing="8">
                     <!-- Discord RPC Card -->
                     <Border Padding="18,16" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="4" Margin="0,0,16,0">
-                                <TextBlock Text="{x:Bind ViewModel.DiscordRpcTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" />
-                                <TextBlock Text="{x:Bind ViewModel.DiscordRpcDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Spacing="12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4" Margin="0,0,16,0">
+                                    <TextBlock Text="{x:Bind ViewModel.DiscordRpcTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind ViewModel.DiscordRpcDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.IsDiscordRpcEnabled, Mode=TwoWay}"
+                                              OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
+                                              OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
+                                              VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsDiscordRpcEnabled, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{x:Bind ViewModel.DiscordRpcTemplateHint, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+
+                                <TextBox Text="{x:Bind ViewModel.DiscordRpcDetailsTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         PlaceholderText="{x:Bind ViewModel.DiscordRpcDetailsLabel, Mode=OneWay}"
+                                         FontFamily="Consolas, Cascadia Mono, monospace">
+                                    <TextBox.Header>
+                                        <TextBlock Text="{x:Bind ViewModel.DiscordRpcDetailsLabel, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </TextBox.Header>
+                                </TextBox>
+
+                                <TextBox Text="{x:Bind ViewModel.DiscordRpcStateTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         PlaceholderText="{x:Bind ViewModel.DiscordRpcStateLabel, Mode=OneWay}"
+                                         FontFamily="Consolas, Cascadia Mono, monospace">
+                                    <TextBox.Header>
+                                        <TextBlock Text="{x:Bind ViewModel.DiscordRpcStateLabel, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </TextBox.Header>
+                                </TextBox>
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          IsOn="{x:Bind ViewModel.IsDiscordRpcEnabled, Mode=TwoWay}"
-                                          OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
-                                          OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
-                                          VerticalAlignment="Center" />
-                        </Grid>
+                        </StackPanel>
                     </Border>
 
                     <!-- OBS Studio Overlay Card -->

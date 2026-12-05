@@ -135,6 +135,12 @@ public sealed class DiscordRpcService : IDiscordRpcService
                 ClearPresence();
             }
         }
+        else if (settingName == nameof(ISettingsService.DiscordRpcDetailsTemplate) ||
+                 settingName == nameof(ISettingsService.DiscordRpcStateTemplate))
+        {
+            Log($"Discord RPC text template changed ({settingName}). Refreshing presence...");
+            SchedulePresenceUpdate(150);
+        }
     }
 
     private void OnCurrentTrackChanged(object? sender, Track? track)
@@ -221,9 +227,13 @@ public sealed class DiscordRpcService : IDiscordRpcService
                 _lastReportedPosition = position;
                 _lastUpdateTimeUtc = DateTime.UtcNow;
 
-                // Enforce Discord byte limits (max 128 UTF-8 bytes for text, min 2 bytes)
-                string title = SafeByteString(track.FullTitle, "Трек", maxBytes: 128, minBytes: 2);
-                string artists = SafeByteString(track.ArtistNames, "Неизвестный исполнитель", maxBytes: 128, minBytes: 2);
+                // Enforce Discord byte limits (max 128 UTF-8 bytes for text, min 2 bytes).
+                // The two visible text lines are rendered from user-editable templates.
+                string details = RenderTemplate(_settingsService.DiscordRpcDetailsTemplate, track);
+                string state = RenderTemplate(_settingsService.DiscordRpcStateTemplate, track);
+
+                string title = SafeByteString(string.IsNullOrWhiteSpace(details) ? track.FullTitle : details, "Трек", maxBytes: 128, minBytes: 2);
+                string artists = SafeByteString(string.IsNullOrWhiteSpace(state) ? track.ArtistNames : state, "Неизвестный исполнитель", maxBytes: 128, minBytes: 2);
 
                 string? coverUrl = track.GetCoverUrl(400);
                 if (string.IsNullOrWhiteSpace(coverUrl))
@@ -332,6 +342,28 @@ public sealed class DiscordRpcService : IDiscordRpcService
                 Log($"ClearPresence failed: {ex.Message}");
             }
         }
+    }
+
+    /// <summary>
+    /// Renders a user-editable Rich Presence text template by replacing supported
+    /// placeholders with the current track metadata.
+    /// </summary>
+    private static string RenderTemplate(string? template, Track track)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            template = "{title}";
+        }
+
+        string title = track.FullTitle ?? string.Empty;
+        string artist = track.ArtistNames ?? string.Empty;
+        string album = track.AlbumTitle ?? string.Empty;
+
+        return template
+            .Replace("{title}", title)
+            .Replace("{artist}", artist)
+            .Replace("{album}", album)
+            .Replace("{app}", "Яндекс Музыка");
     }
 
     /// <summary>

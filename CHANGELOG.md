@@ -3,6 +3,20 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [0.9.97] — 2026-12-05
+
+### "My Wave" (Rotor)
+* **Rotor Session API**: migrated "My Wave" to session-based endpoints (`rotor/session/new`, `/tracks`, `/feedback`) with `settings2=true` fallback so recommendations evolve across batches instead of looping a cached pool.
+* **Accurate Telemetry (`skip` / `trackFinished` / `dislike`)**: fixed `batch-id` query handling and `from` payload for station feedback, eliminated duplicate `trackStarted` events, and wired real playback position reporting across the player bar, crossfade transitions, media keys, and tray actions.
+* **Queue Deduplication & Replenishment**: switched replenishment cursor to the last track in the queue with retry on duplicate batches, added a 200-track recent-history filter alongside disliked/unavailable filtering, and prevented `Repeat All` from looping Wave queues.
+
+### Discord Rich Presence
+* **Custom Text Templates**: added editable `Details` and `State` templates in Profile settings supporting `{title}`, `{artist}`, `{album}`, and `{app}` placeholders with instant presence updates.
+
+### UI & Fixes
+* **Now Playing Cover Crossfade**: fixed race conditions during rapid track switching by cancelling stale cover loads and preventing invisible layers from being promoted.
+
+---
 ## [0.9.96] — 2026-11-24
 
 ### Playback

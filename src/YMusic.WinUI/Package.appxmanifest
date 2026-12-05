@@ -12,7 +12,7 @@
   <Identity
     Name="34D44DFF-4BEF-4656-8DEB-FEF7F98C84CF"
     Publisher="CN=WinYandex"
-    Version="0.9.96.0" />
+    Version="0.9.97.0" />
 
   <mp:PhoneIdentity PhoneProductId="34D44DFF-4BEF-4656-8DEB-FEF7F98C84CF" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

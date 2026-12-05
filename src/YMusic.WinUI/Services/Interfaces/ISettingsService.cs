@@ -10,6 +10,8 @@ public interface ISettingsService
     bool NormalizeVolume { get; set; }
     bool GaplessPreloadEnabled { get; set; }
     bool DiscordRpcEnabled { get; set; }
+    string DiscordRpcDetailsTemplate { get; set; }
+    string DiscordRpcStateTemplate { get; set; }
     bool MinimizeToTrayOnClose { get; set; }
     bool TrackNotificationsEnabled { get; set; }
     bool FckCensorEnabled { get; set; }

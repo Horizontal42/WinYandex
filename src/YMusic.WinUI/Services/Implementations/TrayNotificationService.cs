@@ -381,7 +381,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
                     {
                         if (_audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave)
                         {
-                            _ = _musicService.SendRotorFeedbackAsync("dislike", "user", "onyourwave", track.Id);
+                            App.GetService<ViewModels.WaveViewModel>().NotifyTrackDisliked(track);
                         }
                         _ = _audioPlayer.NextAsync();
                     }

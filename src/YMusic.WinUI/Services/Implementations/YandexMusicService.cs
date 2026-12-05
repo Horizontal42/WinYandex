@@ -2199,6 +2199,127 @@ public sealed partial class YandexMusicService : IYandexMusicService
         return (null, null);
     }
 
+    public async Task<RotorStationResult?> StartRotorSessionAsync(
+        IEnumerable<string> seeds,
+        CancellationToken cancellationToken = default)
+    {
+        var seedList = seeds
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (seedList.Count == 0)
+        {
+            seedList.Add("user:onyourwave");
+        }
+
+        var payload = new RotorSessionNewRequest
+        {
+            Seeds = seedList,
+            IncludeTracksInResponse = true,
+            Interactive = true
+        };
+
+        var jsonBody = JsonSerializer.Serialize(payload, _jsonOptions);
+        using var content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+        using var response = await SendRequestAsync(HttpMethod.Post, "rotor/session/new", content, cancellationToken).ConfigureAwait(false);
+        if (response == null || !response.IsSuccessStatusCode)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Rotor Session New] Failed: {response?.StatusCode}");
+            return null;
+        }
+
+        var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var apiResult = JsonSerializer.Deserialize<YandexApiResponse<RotorStationResult>>(json, _jsonOptions);
+            return apiResult?.Result;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Rotor Session New Error] {ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task<RotorStationResult?> GetRotorSessionTracksAsync(
+        string radioSessionId,
+        IEnumerable<string> queueTrackIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(radioSessionId))
+        {
+            return null;
+        }
+
+        var payload = new RotorSessionTracksRequest
+        {
+            Queue = queueTrackIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .ToList()
+        };
+
+        var endpoint = $"rotor/session/{Uri.EscapeDataString(radioSessionId)}/tracks";
+        var jsonBody = JsonSerializer.Serialize(payload, _jsonOptions);
+        using var content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+        using var response = await SendRequestAsync(HttpMethod.Post, endpoint, content, cancellationToken).ConfigureAwait(false);
+        if (response == null || !response.IsSuccessStatusCode)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Rotor Session Tracks] Failed: {response?.StatusCode}");
+            return null;
+        }
+
+        var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var apiResult = JsonSerializer.Deserialize<YandexApiResponse<RotorStationResult>>(json, _jsonOptions);
+            return apiResult?.Result;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Rotor Session Tracks Error] {ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task SendRotorSessionFeedbackAsync(
+        string radioSessionId,
+        string eventType,
+        string? trackId = null,
+        string? batchId = null,
+        double? totalPlayedSeconds = null,
+        string? from = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(radioSessionId))
+        {
+            return;
+        }
+
+        bool isRadioStarted = string.Equals(eventType, "radioStarted", StringComparison.OrdinalIgnoreCase);
+        var endpoint = $"rotor/session/{Uri.EscapeDataString(radioSessionId)}/feedback";
+        var payload = new RotorSessionFeedbackRequest
+        {
+            BatchId = isRadioStarted ? null : batchId,
+            Event = new RotorFeedbackRequest
+            {
+                Type = eventType,
+                Timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                TrackId = isRadioStarted ? null : trackId,
+                TotalPlayedSeconds = totalPlayedSeconds.HasValue ? Math.Round(Math.Max(0, totalPlayedSeconds.Value), 2) : null,
+                From = isRadioStarted ? (from ?? "desktop-home-rup_main-radio-default") : from
+            }
+        };
+
+        var json = JsonSerializer.Serialize(payload, _jsonOptions);
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var response = await SendRequestAsync(HttpMethod.Post, endpoint, content, cancellationToken).ConfigureAwait(false);
+        if (response == null || !response.IsSuccessStatusCode)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Rotor Session Feedback] {eventType} failed: {response?.StatusCode}");
+        }
+    }
+
     public async Task<RotorStationResult?> GetRotorStationTracksAsync(
         string stationType = "user",
         string stationTag = "onyourwave",
@@ -2207,25 +2328,12 @@ public sealed partial class YandexMusicService : IYandexMusicService
         CancellationToken cancellationToken = default)
     {
         var endpoint = $"rotor/station/{Uri.EscapeDataString(stationType)}:{Uri.EscapeDataString(stationTag)}/tracks";
-        var queryParams = new List<string>();
+        var queryParams = new List<string> { "settings2=true" };
         if (!string.IsNullOrWhiteSpace(queueTrackId))
         {
             queryParams.Add($"queue={Uri.EscapeDataString(queueTrackId)}");
         }
-        if (seeds != null)
-        {
-            foreach (var s in seeds)
-            {
-                if (!string.IsNullOrWhiteSpace(s))
-                {
-                    queryParams.Add($"seeds={Uri.EscapeDataString(s)}");
-                }
-            }
-        }
-        if (queryParams.Count > 0)
-        {
-            endpoint += "?" + string.Join("&", queryParams);
-        }
+        endpoint += "?" + string.Join("&", queryParams);
 
         using var response = await SendRequestAsync(HttpMethod.Get, endpoint, null, cancellationToken).ConfigureAwait(false);
         if (response == null || !response.IsSuccessStatusCode)
@@ -2250,25 +2358,36 @@ public sealed partial class YandexMusicService : IYandexMusicService
         string eventType,
         string stationType,
         string stationTag,
-        string trackId,
+        string? trackId = null,
         string? batchId = null,
         double? totalPlayedSeconds = null,
+        string? from = null,
         CancellationToken cancellationToken = default)
     {
+        bool isRadioStarted = string.Equals(eventType, "radioStarted", StringComparison.OrdinalIgnoreCase);
         var endpoint = $"rotor/station/{Uri.EscapeDataString(stationType)}:{Uri.EscapeDataString(stationTag)}/feedback";
+        if (!isRadioStarted && !string.IsNullOrWhiteSpace(batchId))
+        {
+            endpoint += $"?batch-id={Uri.EscapeDataString(batchId)}";
+        }
+
         var payload = new RotorFeedbackRequest
         {
             Type = eventType,
-            Timestamp = DateTime.UtcNow.ToString("o"),
-            TrackId = trackId,
-            BatchId = batchId,
-            TotalPlayedSeconds = totalPlayedSeconds
+            Timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            TrackId = isRadioStarted ? null : trackId,
+            TotalPlayedSeconds = totalPlayedSeconds.HasValue ? Math.Round(Math.Max(0, totalPlayedSeconds.Value), 2) : null,
+            From = isRadioStarted ? (from ?? $"desktop-home-rup_main-radio-{stationTag}") : from
         };
 
         var json = JsonSerializer.Serialize(payload, _jsonOptions);
-        var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 
         using var response = await SendRequestAsync(HttpMethod.Post, endpoint, content, cancellationToken).ConfigureAwait(false);
+        if (response == null || !response.IsSuccessStatusCode)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Rotor Feedback] {eventType} failed: {response?.StatusCode}");
+        }
     }
 
     public void RecordPlayedWaveTrack(Track track)

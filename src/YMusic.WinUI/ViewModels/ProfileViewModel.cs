@@ -147,6 +147,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
     private bool _isDiscordRpcEnabled;
 
     [ObservableProperty]
+    private string _discordRpcDetailsTemplate = "{title}";
+
+    [ObservableProperty]
+    private string _discordRpcStateTemplate = "{artist}";
+
+    [ObservableProperty]
     private bool _isObsOverlayEnabled;
 
     [ObservableProperty]
@@ -443,6 +449,11 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string SystemSectionTitle => IsRussian ? "Система и интеграции" : "System & Integrations";
     public string DiscordRpcTitle => "Discord Rich Presence";
     public string DiscordRpcDesc => IsRussian ? "Отображение названия трека, исполнителя и обложки в профиле Discord" : "Show current playing track title, artist name, and album artwork on your Discord profile";
+    public string DiscordRpcDetailsLabel => IsRussian ? "Первая строка (название)" : "First line (title)";
+    public string DiscordRpcStateLabel => IsRussian ? "Вторая строка (подпись)" : "Second line (subtitle)";
+    public string DiscordRpcTemplateHint => IsRussian
+        ? "Можно использовать: {title} — трек, {artist} — исполнитель, {album} — альбом, {app} — «Яндекс Музыка». Любой другой текст выводится как есть."
+        : "Placeholders: {title} — track, {artist} — artist, {album} — album, {app} — \"Yandex Music\". Any other text is shown as-is.";
 
     public string ObsOverlayTitle => IsRussian ? "OBS Studio Виджет" : "OBS Studio Overlay";
     public string ObsOverlayDesc => IsRussian ? "Встроенный локальный сервер для источника «Браузер» в OBS. Красивые карточки треков с анимациями переходов." : "Embedded local web server for OBS Browser Source with animated track transitions.";
@@ -823,6 +834,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
             IsNormalizeVolumeEnabled = _settingsService.NormalizeVolume;
             IsGaplessPreloadEnabled = _settingsService.GaplessPreloadEnabled;
             IsDiscordRpcEnabled = _settingsService.DiscordRpcEnabled;
+            DiscordRpcDetailsTemplate = _settingsService.DiscordRpcDetailsTemplate;
+            DiscordRpcStateTemplate = _settingsService.DiscordRpcStateTemplate;
             IsObsOverlayEnabled = _settingsService.ObsOverlayEnabled;
             IsAutoplayWaveEnabled = _settingsService.AutoplayWaveOnAlbumEnd;
             IsAutoBypassProxyEnabled = _settingsService.AutoBypassProxyForYandex;
@@ -962,6 +975,16 @@ public sealed partial class ProfileViewModel : BaseViewModel
             else if (propName == nameof(ISettingsService.DiscordRpcEnabled))
             {
                 IsDiscordRpcEnabled = _settingsService.DiscordRpcEnabled;
+            }
+            else if (propName == nameof(ISettingsService.DiscordRpcDetailsTemplate))
+            {
+                if (DiscordRpcDetailsTemplate != _settingsService.DiscordRpcDetailsTemplate)
+                    DiscordRpcDetailsTemplate = _settingsService.DiscordRpcDetailsTemplate;
+            }
+            else if (propName == nameof(ISettingsService.DiscordRpcStateTemplate))
+            {
+                if (DiscordRpcStateTemplate != _settingsService.DiscordRpcStateTemplate)
+                    DiscordRpcStateTemplate = _settingsService.DiscordRpcStateTemplate;
             }
             else if (propName == nameof(ISettingsService.ObsOverlayEnabled))
             {
@@ -1206,6 +1229,18 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         if (_isInitializingSettings) return;
         _settingsService.DiscordRpcEnabled = value;
+    }
+
+    partial void OnDiscordRpcDetailsTemplateChanged(string value)
+    {
+        if (_isInitializingSettings) return;
+        _settingsService.DiscordRpcDetailsTemplate = value;
+    }
+
+    partial void OnDiscordRpcStateTemplateChanged(string value)
+    {
+        if (_isInitializingSettings) return;
+        _settingsService.DiscordRpcStateTemplate = value;
     }
 
     partial void OnIsObsOverlayEnabledChanged(bool value)
@@ -2168,6 +2203,9 @@ public sealed partial class ProfileViewModel : BaseViewModel
         OnPropertyChanged(nameof(SystemSectionTitle));
         OnPropertyChanged(nameof(DiscordRpcTitle));
         OnPropertyChanged(nameof(DiscordRpcDesc));
+        OnPropertyChanged(nameof(DiscordRpcDetailsLabel));
+        OnPropertyChanged(nameof(DiscordRpcStateLabel));
+        OnPropertyChanged(nameof(DiscordRpcTemplateHint));
         OnPropertyChanged(nameof(ObsOverlayTitle));
         OnPropertyChanged(nameof(ObsOverlayDesc));
         OnPropertyChanged(nameof(ObsWidgetUrlText));

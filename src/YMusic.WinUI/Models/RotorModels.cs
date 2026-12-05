@@ -9,6 +9,9 @@ public sealed class RotorStationResult
     [JsonPropertyName("radioIsAvailable")]
     public bool RadioIsAvailable { get; set; }
 
+    [JsonPropertyName("radioSessionId")]
+    public string? RadioSessionId { get; set; }
+
     [JsonPropertyName("id")]
     public RotorStationId? Id { get; set; }
 
@@ -46,16 +49,47 @@ public sealed class RotorFeedbackRequest
     public string Type { get; set; } = string.Empty;
 
     [JsonPropertyName("timestamp")]
-    public string Timestamp { get; set; } = DateTime.UtcNow.ToString("o");
+    public string Timestamp { get; set; } = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
     [JsonPropertyName("trackId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TrackId { get; set; }
 
     [JsonPropertyName("totalPlayedSeconds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TotalPlayedSeconds { get; set; }
 
+    [JsonPropertyName("from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? From { get; set; }
+}
+
+public sealed class RotorSessionNewRequest
+{
+    [JsonPropertyName("seeds")]
+    public List<string> Seeds { get; set; } = new();
+
+    [JsonPropertyName("includeTracksInResponse")]
+    public bool IncludeTracksInResponse { get; set; } = true;
+
+    [JsonPropertyName("interactive")]
+    public bool Interactive { get; set; } = true;
+}
+
+public sealed class RotorSessionTracksRequest
+{
+    [JsonPropertyName("queue")]
+    public List<string> Queue { get; set; } = new();
+}
+
+public sealed class RotorSessionFeedbackRequest
+{
     [JsonPropertyName("batchId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BatchId { get; set; }
+
+    [JsonPropertyName("event")]
+    public RotorFeedbackRequest Event { get; set; } = new();
 }
 
 public sealed partial class WavePreset : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
