@@ -73,7 +73,7 @@ public sealed partial class ShellViewModel : BaseViewModel
         if (item == null || string.IsNullOrWhiteSpace(item.PreviewUrl)) return;
         ThemePreviewImageUrl = item.PreviewUrl;
         ThemePreviewTitle = item.Name;
-        ThemePreviewAuthor = !string.IsNullOrWhiteSpace(item.Author) ? item.Author : "Сообщество";
+        ThemePreviewAuthor = !string.IsNullOrWhiteSpace(item.Author) ? item.Author : (IsRussian ? "Сообщество" : "Community");
         IsThemePreviewModalOpen = true;
     }
 
@@ -98,7 +98,7 @@ public sealed partial class ShellViewModel : BaseViewModel
     public string NavWaveText => IsRussian ? "Моя волна" : "My Wave";
     public string NavLikesText => IsRussian ? "Любимые треки" : "Liked Tracks";
     public string NavPlaylistsText => IsRussian ? "Плейлисты и альбомы" : "Playlists & Albums";
-    public string SearchPlaceholderText => IsRussian ? "Поиск треков, артистов, альбомов..." : "Search tracks, artists, albums...";
+    public string SearchPlaceholderText => IsRussian ? "Поиск музыки" : "Search music";
 
     public bool ShowWaveInNav => _settingsService.ShowWaveInNav;
     public bool ShowLikesInNav => _settingsService.ShowLikesInNav;
@@ -144,26 +144,29 @@ public sealed partial class ShellViewModel : BaseViewModel
 
         _settingsService.SettingChanged += (s, prop) =>
         {
-            if (prop == nameof(ISettingsService.ShowWaveInNav))
+            RunOnUi(() =>
             {
-                OnPropertyChanged(nameof(ShowWaveInNav));
-                OnPropertyChanged(nameof(WaveNavVisibility));
-            }
-            else if (prop == nameof(ISettingsService.ShowLikesInNav))
-            {
-                OnPropertyChanged(nameof(ShowLikesInNav));
-                OnPropertyChanged(nameof(LikesNavVisibility));
-            }
-            else if (prop == nameof(ISettingsService.ShowPlaylistsInNav))
-            {
-                OnPropertyChanged(nameof(ShowPlaylistsInNav));
-                OnPropertyChanged(nameof(PlaylistsNavVisibility));
-            }
-            else if (prop == nameof(ISettingsService.ShowSearchInNav))
-            {
-                OnPropertyChanged(nameof(ShowSearchInNav));
-                OnPropertyChanged(nameof(SearchNavVisibility));
-            }
+                if (prop == nameof(ISettingsService.ShowWaveInNav))
+                {
+                    OnPropertyChanged(nameof(ShowWaveInNav));
+                    OnPropertyChanged(nameof(WaveNavVisibility));
+                }
+                else if (prop == nameof(ISettingsService.ShowLikesInNav))
+                {
+                    OnPropertyChanged(nameof(ShowLikesInNav));
+                    OnPropertyChanged(nameof(LikesNavVisibility));
+                }
+                else if (prop == nameof(ISettingsService.ShowPlaylistsInNav))
+                {
+                    OnPropertyChanged(nameof(ShowPlaylistsInNav));
+                    OnPropertyChanged(nameof(PlaylistsNavVisibility));
+                }
+                else if (prop == nameof(ISettingsService.ShowSearchInNav))
+                {
+                    OnPropertyChanged(nameof(ShowSearchInNav));
+                    OnPropertyChanged(nameof(SearchNavVisibility));
+                }
+            });
         };
     }
 
@@ -224,17 +227,10 @@ public sealed partial class ShellViewModel : BaseViewModel
                 {
                     _ = _musicService.EnsureLikedTracksLoadedAsync();
 
-                    _ = Task.Run(async () =>
+                    RunOnUi(() =>
                     {
-                        try
-                        {
-                            var profileVm = App.GetService<ProfileViewModel>();
-                            await profileVm.InitializeAsync();
-                        }
-                        catch (Exception ex)
-                        {
-                            System.Diagnostics.Debug.WriteLine($"[ShellViewModel] Profile preloading error: {ex.Message}");
-                        }
+                        var profileVm = App.GetService<ProfileViewModel>();
+                        _ = profileVm.InitializeAsync();
                     });
                 }
             }

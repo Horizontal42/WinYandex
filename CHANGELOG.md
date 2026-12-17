@@ -3,6 +3,33 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [0.9.99] — 2026-12-15
+
+### Playback
+* Manual skips fade out the previous track immediately. Pause and sign-out cancel pending playback.
+* Fixed queue progression after interrupted crossfades, seeking during quality changes, and late album radio responses.
+* Added gradual loudness adjustments, an equalizer limiter, and automatic audio output recovery attempts.
+* Track replacements take priority over cached originals. Hover over the quality badge for stream details, buffering events and the last audio error.
+
+### Interface
+* Search shows primary results sooner and offers a retry button on connection failure.
+* Added loading indicators, cover transitions, and an Undo action for dislikes in the player and My Wave.
+
+---
+## [0.9.98] — 2026-12-13
+
+### Lyrics & Genius
+* **Singer & Section Annotations**: added Genius performer and section labels (`[Verse 1: Artist]`, `[Chorus: Artist A & Artist B]`) for both plain Genius lyrics and synchronized karaoke (Yandex / LRCLIB) lyrics via non-blocking background alignment.
+* **Lyrics UI Polish**: rendered singer/section badges cleanly above lyric pills, removed duplicate `ListViewItem` hover/border chrome, and preserved click-to-seek and hand-cursor behavior.
+* **Genius Fetch Fix**: fixed `curl.exe` URL escaping (`uri.AbsoluteUri` + `-L`), added HTTPS/host validation, and eliminated dynamic compiled-regex leaks in `LyricLine.ParseLrc`.
+
+### Security & Stability
+* **Update Verification Hardening**: sanitized update paths, removed shell command interpolation on restart, added chain revocation checks, and required SHA-256 verification.
+* **Auth & Network Isolation**: prevented OAuth tokens from being sent to CDN/LRC hosts, cleared user/cache state cleanly on logout, and fixed `EnvironmentConfig` token resurrection and `SendRequestAsync` POST/timeout proxy fallback.
+* **Playback & Cache Reliability**: synchronized queue/play-order access, fixed crossfade/quality-reload races and dual-playback edge cases, eliminated the 80% preload livelock, and made audio caching respect quality changes and `ContentLength`.
+* **UI, Themes & Localization**: fixed background-thread `ProfileViewModel` initialization, playlist track removal under active search filter, settings reset on language switch, custom theme override cleanup, `YandexSans` persistence, `NavItemWave` routing, and missing localization strings.
+
+---
 ## [0.9.97] — 2026-12-05
 
 ### "My Wave" (Rotor)

@@ -49,8 +49,25 @@ public sealed partial class SearchViewModel : BaseViewModel
     public string RecentSearchesTitle => GetLoc("Search_History", Loc?.CurrentLanguage == "en" ? "Recent Searches" : "История поиска");
     public string ClearHistoryText => GetLoc("Search_ClearHistory", Loc?.CurrentLanguage == "en" ? "Clear history" : "Очистить историю");
     public string PopularGenresTitle => GetLoc("Search_PopularGenres", Loc?.CurrentLanguage == "en" ? "Explore Popular Genres & Tags" : "Популярные жанры и теги");
-    public string NoResultsTitle => Loc?.CurrentLanguage == "en" ? "No results found" : "Ничего не нашлось";
-    public string NoResultsSubtitle => Loc?.CurrentLanguage == "en" ? "Please check your spelling or try searching with different keywords." : "Проверьте написание или попробуйте изменить поисковый запрос.";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NoResultsTitle))]
+    [NotifyPropertyChangedFor(nameof(NoResultsSubtitle))]
+    private bool _searchFailed;
+
+    private void ReportSearchFailure(CancellationToken token) => RunOnUi(() =>
+    {
+        if (token.IsCancellationRequested || HasResults) return;
+        SearchFailed = true;
+        HasSearched = true;
+    });
+
+    public string RetryText => Loc?.CurrentLanguage == "en" ? "Retry" : "Повторить";
+    public string NoResultsTitle => SearchFailed
+        ? (Loc?.CurrentLanguage == "en" ? "Search unavailable" : "Поиск недоступен")
+        : Loc?.CurrentLanguage == "en" ? "No results found" : "Ничего не нашлось";
+    public string NoResultsSubtitle => SearchFailed
+        ? (Loc?.CurrentLanguage == "en" ? "Check your connection and try again." : "Проверьте подключение и повторите поиск.")
+        : Loc?.CurrentLanguage == "en" ? "Please check your spelling or try searching with different keywords." : "Проверьте написание или попробуйте изменить поисковый запрос.";
     public string BestResultTitle => Loc?.CurrentLanguage == "en" ? "Best Result" : "Лучший результат";
     public string SongsTitle => Loc?.CurrentLanguage == "en" ? "Songs" : "Треки";
     public string SeeAllSongsText => Loc?.CurrentLanguage == "en" ? "See all songs >" : "Смотреть все треки >";
@@ -149,6 +166,7 @@ public sealed partial class SearchViewModel : BaseViewModel
         OnPropertyChanged(nameof(ArtistsTabHeader));
         OnPropertyChanged(nameof(AlbumsTabHeader));
         OnPropertyChanged(nameof(PlaylistsTabHeader));
+        OnPropertyChanged(nameof(RetryText));
         OnPropertyChanged(nameof(NoResultsTitle));
         OnPropertyChanged(nameof(NoResultsSubtitle));
         OnPropertyChanged(nameof(BestResultTitle));
@@ -216,6 +234,7 @@ public sealed partial class SearchViewModel : BaseViewModel
     {
         _commitHistoryTimer?.Stop();
         _searchCts?.Cancel();
+        SearchFailed = false;
         _loadMoreRequestId++;
         IsLoadingMoreTracks = false;
         IsSearching = false;
@@ -295,12 +314,144 @@ public sealed partial class SearchViewModel : BaseViewModel
         _searchCts = cts;
         var token = cts.Token;
 
+        SearchFailed = false;
+        HasSearched = false;
+        ResetResults();
         IsSearching = true;
 
         try
         {
             var result = await _musicService.SearchAsync(text, "all", 0, token).ConfigureAwait(false);
             if (token.IsCancellationRequested) return;
+
+            if (result == null)
+            {
+                ReportSearchFailure(token);
+                return;
+            }
+
+            RunOnUi(() =>
+            {
+                if (token.IsCancellationRequested) return;
+
+                IsSearching = false;
+                _resultsQuery = text;
+                HasSearched = true;
+
+                if (result != null)
+                {
+                    BestResult = result?.Best;
+
+                    TracksTotal = result?.Tracks?.Total ?? 0;
+                    ArtistsTotal = result?.Artists?.Total ?? 0;
+                    AlbumsTotal = result?.Albums?.Total ?? 0;
+                    PlaylistsTotal = result?.Playlists?.Total ?? 0;
+
+                    if (result?.Tracks?.Results != null)
+                    {
+                        foreach (var track in result.Tracks.Results)
+                        {
+                            Tracks.Add(track);
+                        }
+
+                        foreach (var track in Tracks.Take(5))
+                        {
+                            TopTracks.Add(track);
+                        }
+                    }
+
+                    if (result?.Artists?.Results != null)
+                    {
+                        foreach (var artist in result.Artists.Results)
+                        {
+                            Artists.Add(artist);
+                        }
+                    }
+
+                    if (result?.Albums?.Results != null)
+                    {
+                        foreach (var album in result.Albums.Results)
+                        {
+                            Albums.Add(album);
+                        }
+                    }
+
+                    if (result?.Playlists?.Results != null)
+                    {
+                        foreach (var playlist in result.Playlists.Results)
+                        {
+                            Playlists.Add(playlist);
+                        }
+                    }
+
+                    _tracksCurrentPage = 0;
+                    _hasMoreTracks = Tracks.Count < TracksTotal;
+
+                    _allBestResultPreviewCovers.Clear();
+                    VisiblePreviewCovers.Clear();
+                    HasBestResultPreviewCovers = false;
+
+                    if (result?.Best?.Type == "artist" && result.Best.Artist != null)
+                    {
+                        long artistId = result.Best.Artist.Id;
+                        var seenCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                        if (result.Albums?.Results != null)
+                        {
+                            foreach (var album in result.Albums.Results)
+                            {
+                                if (album.Artists.Any(a => a.Id == artistId) && !string.IsNullOrWhiteSpace(album.CoverUrl))
+                                {
+                                    if (seenCovers.Add(album.CoverUrl))
+                                    {
+                                        _allBestResultPreviewCovers.Add(new SearchPreviewCoverItem
+                                        {
+                                            CoverUrl = album.CoverUrl,
+                                            Title = album.Title
+                                        });
+                                    }
+                                }
+                            }
+                        }
+
+                        if (result.Tracks?.Results != null)
+                        {
+                            foreach (var track in result.Tracks.Results)
+                            {
+                                if (track.Artists.Any(a => a.Id == artistId) && !string.IsNullOrWhiteSpace(track.CoverUrl))
+                                {
+                                    if (seenCovers.Add(track.CoverUrl))
+                                    {
+                                        _allBestResultPreviewCovers.Add(new SearchPreviewCoverItem
+                                        {
+                                            CoverUrl = track.CoverUrl,
+                                            Title = track.FullTitle
+                                        });
+                                    }
+                                }
+                            }
+                        }
+
+                        UpdateVisiblePreviewCovers(_lastMaxIcons);
+
+                        _ = LoadArtistBriefPreviewCoversAsync(artistId, token);
+                    }
+                }
+
+                OnPropertyChanged(nameof(HasResults));
+                OnPropertyChanged(nameof(ShowNoResults));
+
+                if (!isLiveDebounce)
+                {
+                    _commitHistoryTimer?.Stop();
+                    AddRecentQuery(text);
+                }
+                else if (HasResults && text.Trim().Length >= 2)
+                {
+                    _commitHistoryTimer?.Stop();
+                    _commitHistoryTimer?.Start();
+                }
+            });
 
             // Find matching upcoming / pre-save albums (since Yandex API search does not index unreleased releases)
             var matchingUpcomingAlbums = new List<Album>();
@@ -382,169 +533,51 @@ public sealed partial class SearchViewModel : BaseViewModel
                 catch { }
             }
 
+            if (token.IsCancellationRequested || matchingUpcomingAlbums.Count == 0) return;
             RunOnUi(() =>
             {
                 if (token.IsCancellationRequested) return;
-
-                ResetResults();
-                _resultsQuery = text;
-                HasSearched = true;
-
-                if (result != null || matchingUpcomingAlbums.Count > 0)
+                // Add matching pre-save albums to Albums collection!
+                foreach (var upcomingAlbum in matchingUpcomingAlbums)
                 {
-                    BestResult = result?.Best;
-
-                    TracksTotal = result?.Tracks?.Total ?? 0;
-                    ArtistsTotal = result?.Artists?.Total ?? 0;
-                    AlbumsTotal = (result?.Albums?.Total ?? 0) + matchingUpcomingAlbums.Count;
-                    PlaylistsTotal = result?.Playlists?.Total ?? 0;
-
-                    if (result?.Tracks?.Results != null)
+                    if (Albums.All(a => a.Id != upcomingAlbum.Id))
                     {
-                        foreach (var track in result.Tracks.Results)
+                        AlbumsTotal++;
+                        bool isCloseTitleMatch = !string.IsNullOrWhiteSpace(upcomingAlbum.Title) &&
+                            (string.Equals(upcomingAlbum.Title, text, StringComparison.OrdinalIgnoreCase) ||
+                             upcomingAlbum.Title.StartsWith(text, StringComparison.OrdinalIgnoreCase) ||
+                             text.IndexOf(upcomingAlbum.Title, StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (isCloseTitleMatch)
                         {
-                            Tracks.Add(track);
+                            Albums.Insert(0, upcomingAlbum);
                         }
-
-                        foreach (var track in Tracks.Take(5))
+                        else
                         {
-                            TopTracks.Add(track);
+                            Albums.Add(upcomingAlbum);
                         }
 
                         _trackCoordinator.Sync(Tracks);
                         _trackCoordinator.Sync(TopTracks);
                     }
-
-                    if (result?.Artists?.Results != null)
-                    {
-                        foreach (var artist in result.Artists.Results)
-                        {
-                            Artists.Add(artist);
-                        }
-                    }
-
-                    if (result?.Albums?.Results != null)
-                    {
-                        foreach (var album in result.Albums.Results)
-                        {
-                            Albums.Add(album);
-                        }
-                    }
-
-                    // Add matching pre-save albums to Albums collection!
-                    foreach (var upcomingAlbum in matchingUpcomingAlbums)
-                    {
-                        if (Albums.All(a => a.Id != upcomingAlbum.Id))
-                        {
-                            bool isCloseTitleMatch = !string.IsNullOrWhiteSpace(upcomingAlbum.Title) &&
-                                (string.Equals(upcomingAlbum.Title, text, StringComparison.OrdinalIgnoreCase) ||
-                                 upcomingAlbum.Title.StartsWith(text, StringComparison.OrdinalIgnoreCase) ||
-                                 text.IndexOf(upcomingAlbum.Title, StringComparison.OrdinalIgnoreCase) >= 0);
-
-                            if (isCloseTitleMatch)
-                            {
-                                Albums.Insert(0, upcomingAlbum);
-                            }
-                            else
-                            {
-                                Albums.Add(upcomingAlbum);
-                            }
-                        }
-                    }
-
-                    // If user searched directly for an album title that matches an upcoming album,
-                    // and BestResult is not an artist, make the upcoming album the Best Result!
-                    var bestUpcomingMatch = matchingUpcomingAlbums.FirstOrDefault(ua =>
-                        !string.IsNullOrWhiteSpace(ua.Title) &&
-                        (string.Equals(ua.Title, text, StringComparison.OrdinalIgnoreCase) ||
-                         ua.Title.StartsWith(text, StringComparison.OrdinalIgnoreCase) ||
-                         text.IndexOf(ua.Title, StringComparison.OrdinalIgnoreCase) >= 0));
-
-                    if (bestUpcomingMatch != null && (BestResult == null || BestResult.Type != "artist"))
-                    {
-                        BestResult = new SearchBestResult
-                        {
-                            Type = "album",
-                            Album = bestUpcomingMatch,
-                            Text = text
-                        };
-                    }
-
-                    if (result?.Playlists?.Results != null)
-                    {
-                        foreach (var playlist in result.Playlists.Results)
-                        {
-                            Playlists.Add(playlist);
-                        }
-                    }
-
-                    _tracksCurrentPage = 0;
-                    _hasMoreTracks = Tracks.Count < TracksTotal;
-
-                    _allBestResultPreviewCovers.Clear();
-                    VisiblePreviewCovers.Clear();
-                    HasBestResultPreviewCovers = false;
-
-                    if (result?.Best?.Type == "artist" && result.Best.Artist != null)
-                    {
-                        long artistId = result.Best.Artist.Id;
-                        var seenCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                        if (result.Albums?.Results != null)
-                        {
-                            foreach (var album in result.Albums.Results)
-                            {
-                                if (album.Artists.Any(a => a.Id == artistId) && !string.IsNullOrWhiteSpace(album.CoverUrl))
-                                {
-                                    if (seenCovers.Add(album.CoverUrl))
-                                    {
-                                        _allBestResultPreviewCovers.Add(new SearchPreviewCoverItem
-                                        {
-                                            CoverUrl = album.CoverUrl,
-                                            Title = album.Title
-                                        });
-                                    }
-                                }
-                            }
-                        }
-
-                        if (result.Tracks?.Results != null)
-                        {
-                            foreach (var track in result.Tracks.Results)
-                            {
-                                if (track.Artists.Any(a => a.Id == artistId) && !string.IsNullOrWhiteSpace(track.CoverUrl))
-                                {
-                                    if (seenCovers.Add(track.CoverUrl))
-                                    {
-                                        _allBestResultPreviewCovers.Add(new SearchPreviewCoverItem
-                                        {
-                                            CoverUrl = track.CoverUrl,
-                                            Title = track.FullTitle
-                                        });
-                                    }
-                                }
-                            }
-                        }
-
-                        UpdateVisiblePreviewCovers(_lastMaxIcons);
-
-                        _ = LoadArtistBriefPreviewCoversAsync(artistId, token);
-                    }
                 }
-
+                // If user searched directly for an album title that matches an upcoming album,
+                // and BestResult is not an artist, make the upcoming album the Best Result!
+                var bestUpcomingMatch = matchingUpcomingAlbums.FirstOrDefault(ua =>
+                    !string.IsNullOrWhiteSpace(ua.Title) &&
+                    (string.Equals(ua.Title, text, StringComparison.OrdinalIgnoreCase) ||
+                     ua.Title.StartsWith(text, StringComparison.OrdinalIgnoreCase) ||
+                     text.IndexOf(ua.Title, StringComparison.OrdinalIgnoreCase) >= 0));
+                if (bestUpcomingMatch != null && (BestResult == null || BestResult.Type != "artist"))
+                {
+                    BestResult = new SearchBestResult
+                    {
+                        Type = "album",
+                        Album = bestUpcomingMatch,
+                        Text = text
+                    };
+                }
                 OnPropertyChanged(nameof(HasResults));
                 OnPropertyChanged(nameof(ShowNoResults));
-
-                if (!isLiveDebounce)
-                {
-                    _commitHistoryTimer?.Stop();
-                    AddRecentQuery(text);
-                }
-                else if (HasResults && text.Trim().Length >= 2)
-                {
-                    _commitHistoryTimer?.Stop();
-                    _commitHistoryTimer?.Start();
-                }
             });
         }
         catch (OperationCanceledException)
@@ -553,6 +586,7 @@ public sealed partial class SearchViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
+            if (!token.IsCancellationRequested) ReportSearchFailure(token);
             System.Diagnostics.Debug.WriteLine($"[Search Error] {ex.Message}");
         }
         finally
@@ -570,11 +604,19 @@ public sealed partial class SearchViewModel : BaseViewModel
     [RelayCommand]
     public async Task LoadMoreTracksAsync()
     {
-        if (IsLoadingMoreTracks || IsSearching || !_hasMoreTracks ||
-            string.IsNullOrWhiteSpace(Query) || _resultsQuery != Query.Trim() ||
-            _searchCts == null || _searchCts.IsCancellationRequested) return;
-
-        var token = _searchCts.Token;
+        var currentCts = _searchCts;
+        CancellationToken token;
+        try
+        {
+            if (IsLoadingMoreTracks || IsSearching || !_hasMoreTracks ||
+                string.IsNullOrWhiteSpace(Query) || _resultsQuery != Query.Trim() ||
+                currentCts == null || currentCts.IsCancellationRequested) return;
+            token = currentCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
         var requestId = ++_loadMoreRequestId;
         var query = _resultsQuery;
         IsLoadingMoreTracks = true;
@@ -623,6 +665,7 @@ public sealed partial class SearchViewModel : BaseViewModel
     {
         if (track == null) return;
         AddRecentQuery(Query);
+        _audioPlayer.CurrentPlaybackMode = PlaybackMode.Custom;
         await _audioPlayer.PlayTrackAsync(track, Tracks.ToList()).ConfigureAwait(false);
     }
 
@@ -632,23 +675,12 @@ public sealed partial class SearchViewModel : BaseViewModel
         if (track == null) return;
 
         bool newLikedState = !track.IsLiked;
-        track.IsLiked = newLikedState;
-
-        try
+        bool saved = newLikedState
+            ? await _musicService.LikeTrackAsync(track.LibraryTrackId)
+            : await _musicService.UnlikeTrackAsync(track.LibraryTrackId);
+        if (saved)
         {
-            if (newLikedState)
-            {
-                await _musicService.LikeTrackAsync(track.Id);
-            }
-            else
-            {
-                await _musicService.UnlikeTrackAsync(track.Id);
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[ToggleLikeTrack Warning] {ex.Message}");
-            track.IsLiked = !newLikedState; // rollback on failure
+            track.IsLiked = newLikedState;
         }
     }
 

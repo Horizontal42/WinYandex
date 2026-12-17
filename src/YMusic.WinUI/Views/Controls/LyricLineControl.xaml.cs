@@ -78,6 +78,7 @@ public sealed partial class LyricLineControl : UserControl
             LineTextBlock.Text = _line.Text;
             TimestampTextBlock.Text = _line.FormattedTimestamp;
             TimestampTextBlock.Visibility = _line.HasTimestamp ? Visibility.Visible : Visibility.Collapsed;
+            UpdateSectionBadge();
             UpdateVisualState(animate: false);
         }
         else
@@ -85,6 +86,22 @@ public sealed partial class LyricLineControl : UserControl
             LineTextBlock.Text = string.Empty;
             TimestampTextBlock.Text = string.Empty;
             TimestampTextBlock.Visibility = Visibility.Collapsed;
+            SectionBadgeBorder.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateSectionBadge()
+    {
+        if (_line != null && _line.HasSectionBadge)
+        {
+            SectionBadgeTextBlock.Text = _line.SectionBadgeText;
+            SectionBadgeIcon.Visibility = _line.HasSinger ? Visibility.Visible : Visibility.Collapsed;
+            SectionBadgeBorder.Visibility = Visibility.Visible;
+            SectionBadgeBorder.Margin = _line.IsSectionHeader ? new Thickness(0) : new Thickness(0, 0, 0, 6);
+        }
+        else
+        {
+            SectionBadgeBorder.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -143,6 +160,20 @@ public sealed partial class LyricLineControl : UserControl
                 });
             }
         }
+        else if (e.PropertyName is nameof(LyricLine.SectionBadgeText) or
+                                   nameof(LyricLine.SectionLabel) or
+                                   nameof(LyricLine.SingerName) or
+                                   nameof(LyricLine.HasSectionBadge))
+        {
+            if (DispatcherQueue.HasThreadAccess)
+            {
+                UpdateSectionBadge();
+            }
+            else
+            {
+                DispatcherQueue.TryEnqueue(UpdateSectionBadge);
+            }
+        }
     }
 
     private void UserControl_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -166,6 +197,18 @@ public sealed partial class LyricLineControl : UserControl
     private void UpdateVisualState(bool animate)
     {
         if (_line == null) return;
+
+        if (_line.IsSectionHeader)
+        {
+            _currentStoryboard?.Stop();
+            _currentStoryboard = null;
+            ContentContainer.Visibility = Visibility.Collapsed;
+            ActivePillBorder.Opacity = 0.0;
+            return;
+        }
+
+        ContentContainer.Visibility = Visibility.Visible;
+        LineTextBlock.Visibility = Visibility.Visible;
 
         if (!_line.HasTimestamp)
         {

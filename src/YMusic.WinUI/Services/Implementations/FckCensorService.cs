@@ -9,14 +9,14 @@ using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI.Services.Implementations;
 
-public sealed class FckCensorService : IFckCensorService
+public sealed class FckCensorService : IFckCensorService, IDisposable
 {
     private const string RemoteListV2Url = "https://raw.githubusercontent.com/Hazzz895/FckCensorData/main/list_v2.json";
     private const string RemoteListLegacyUrl = "https://raw.githubusercontent.com/Hazzz895/FckCensorData/refs/heads/main/list.json";
     private const string SupabaseApiUrl = "https://pzomqvgckpgkshxhpite.supabase.co/rest/v1/reported_tracks";
     private const string SupabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB6b21xdmdja3Bna3NoeGhwaXRlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUwNTgzNDEsImV4cCI6MjA5MDYzNDM0MX0.ggCxM-ver3gDWUBWyhSBfy3n7rpdW8jtlxRQVCXkhNg";
 
-    private readonly HttpClient _httpClient = new();
+    private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly string _baseDir;
     private readonly string _tracksDir;
     private readonly string _exceptionsFile;
@@ -164,7 +164,7 @@ public sealed class FckCensorService : IFckCensorService
             string? v2Json = null;
             try
             {
-                var response = await _httpClient.GetAsync(RemoteListV2Url, cts.Token).ConfigureAwait(false);
+                using var response = await _httpClient.GetAsync(RemoteListV2Url, cts.Token).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
                     v2Json = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
@@ -187,9 +187,8 @@ public sealed class FckCensorService : IFckCensorService
                         _albumSpoofs = albumSpoofsV2;
                         _artistInsertions = artistInsertionsV2;
                         _trackToAlbumCover = trackToCoverV2;
+                        try { File.WriteAllText(_remoteCacheFile, v2Json); } catch { }
                     }
-
-                    try { File.WriteAllText(_remoteCacheFile, v2Json); } catch { }
 
                     Debug.WriteLine($"[FckCensor] Successfully loaded {_remoteTracks.Count} tracks from FckCensor v2 list.");
                     TrackReplacementChanged?.Invoke(this, string.Empty);
@@ -198,7 +197,7 @@ public sealed class FckCensorService : IFckCensorService
             }
 
             // Fallback to legacy v1 list if v2 failed
-            var legacyResp = await _httpClient.GetAsync(RemoteListLegacyUrl, cts.Token).ConfigureAwait(false);
+            using var legacyResp = await _httpClient.GetAsync(RemoteListLegacyUrl, cts.Token).ConfigureAwait(false);
             if (legacyResp.IsSuccessStatusCode)
             {
                 var legacyJson = await legacyResp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
@@ -212,8 +211,8 @@ public sealed class FckCensorService : IFckCensorService
                         _albumSpoofs = legacyAlbums;
                         _artistInsertions = legacyArtists;
                         _trackToAlbumCover = legacyCovers;
+                        try { File.WriteAllText(_remoteCacheFile, legacyJson); } catch { }
                     }
-                    try { File.WriteAllText(_remoteCacheFile, legacyJson); } catch { }
                     Debug.WriteLine($"[FckCensor] Loaded {_remoteTracks.Count} tracks from legacy v1 list.");
                     TrackReplacementChanged?.Invoke(this, string.Empty);
                 }
@@ -418,11 +417,14 @@ public sealed class FckCensorService : IFckCensorService
 
                                     if (!string.IsNullOrEmpty(raw))
                                     {
-                                        string url = raw.Contains("://", StringComparison.Ordinal)
+                                        string candidate = raw.Contains("://", StringComparison.Ordinal)
                                             ? raw
-                                            : (!string.IsNullOrEmpty(tmpl) ? Httpsify(tmpl.Replace("%%", raw)) : Httpsify(raw));
-
-                                        tracks[tid] = url;
+                                            : (!string.IsNullOrEmpty(tmpl) ? tmpl.Replace("%%", raw) : raw);
+                                        string url = Httpsify(candidate);
+                                        if (!string.IsNullOrEmpty(url))
+                                        {
+                                            tracks[tid] = url;
+                                        }
                                     }
                                 }
                             }
@@ -436,7 +438,11 @@ public sealed class FckCensorService : IFckCensorService
                 {
                     if (prop.Value.ValueKind == JsonValueKind.String)
                     {
-                        tracks[prop.Name] = prop.Value.GetString()!;
+                        string url = Httpsify(prop.Value.GetString() ?? string.Empty);
+                        if (!string.IsNullOrEmpty(url))
+                        {
+                            tracks[prop.Name] = url;
+                        }
                     }
                 }
             }
@@ -449,24 +455,39 @@ public sealed class FckCensorService : IFckCensorService
 
     private static string Httpsify(string url)
     {
-        if (string.IsNullOrWhiteSpace(url)) return url;
-        if (url.Contains("://", StringComparison.Ordinal)) return url;
-        return "https://" + url.TrimStart('/');
+        if (string.IsNullOrWhiteSpace(url)) return string.Empty;
+        string normalized = url.Contains("://", StringComparison.Ordinal)
+            ? url.Trim()
+            : "https://" + url.Trim().TrimStart('/');
+        return Uri.TryCreate(normalized, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            ? uri.ToString()
+            : string.Empty;
+    }
+
+    private static string NormalizeTrackId(string trackId)
+    {
+        string clean = trackId.Contains(':') ? trackId.Split(':')[0] : trackId;
+        return clean.Trim();
     }
 
     public TrackSpoof? GetTrackSpoof(string trackId)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return null;
+        string cleanId = NormalizeTrackId(trackId);
 
         lock (_lock)
         {
-            if (_remoteExceptions.Contains(trackId))
+            if (_remoteExceptions.Contains(cleanId) || _remoteExceptions.Contains(trackId))
             {
                 return null;
             }
 
-            _trackSpoofs.TryGetValue(trackId, out var spoof);
-            if ((spoof == null || string.IsNullOrEmpty(spoof.CoverUri)) && _trackToAlbumCover.TryGetValue(trackId, out var albumCover))
+            if (!_trackSpoofs.TryGetValue(cleanId, out var spoof))
+            {
+                _trackSpoofs.TryGetValue(trackId, out spoof);
+            }
+            if ((spoof == null || string.IsNullOrEmpty(spoof.CoverUri)) &&
+                (_trackToAlbumCover.TryGetValue(cleanId, out var albumCover) || _trackToAlbumCover.TryGetValue(trackId, out albumCover)))
             {
                 spoof = new TrackSpoof
                 {
@@ -497,43 +518,43 @@ public sealed class FckCensorService : IFckCensorService
     public bool IsReplaced(string trackId)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return false;
+        string cleanId = NormalizeTrackId(trackId);
 
         lock (_lock)
         {
-            if (_localTracks.ContainsKey(trackId))
+            if (_localTracks.ContainsKey(cleanId) || _localTracks.ContainsKey(trackId))
             {
                 return true;
             }
 
-            if (_remoteExceptions.Contains(trackId))
+            if (_remoteExceptions.Contains(cleanId) || _remoteExceptions.Contains(trackId))
             {
                 return false;
             }
 
-            return _remoteTracks.ContainsKey(trackId);
+            return _remoteTracks.ContainsKey(cleanId) || _remoteTracks.ContainsKey(trackId);
         }
     }
 
     public string? GetReplacementUrl(string trackId)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return null;
+        string cleanId = NormalizeTrackId(trackId);
 
         lock (_lock)
         {
-            if (_localTracks.TryGetValue(trackId, out var localPath))
+            if ((_localTracks.TryGetValue(cleanId, out var localPath) || _localTracks.TryGetValue(trackId, out localPath)) &&
+                File.Exists(localPath))
             {
-                if (File.Exists(localPath))
-                {
-                    return localPath;
-                }
+                return localPath;
             }
 
-            if (_remoteExceptions.Contains(trackId))
+            if (_remoteExceptions.Contains(cleanId) || _remoteExceptions.Contains(trackId))
             {
                 return null;
             }
 
-            if (_remoteTracks.TryGetValue(trackId, out var remoteUrl))
+            if (_remoteTracks.TryGetValue(cleanId, out var remoteUrl) || _remoteTracks.TryGetValue(trackId, out remoteUrl))
             {
                 return remoteUrl;
             }
@@ -549,32 +570,42 @@ public sealed class FckCensorService : IFckCensorService
             return false;
         }
 
+        string cleanId = NormalizeTrackId(trackId);
+        string safeId = new string(cleanId.Where(c => char.IsLetterOrDigit(c) || c == '_' || c == '-').ToArray());
+        if (string.IsNullOrWhiteSpace(safeId))
+        {
+            return false;
+        }
+
         try
         {
             string ext = Path.GetExtension(sourceFilePath);
             if (string.IsNullOrWhiteSpace(ext)) ext = ".mp3";
 
-            string safeTrackId = new string(trackId.Where(c => !Path.GetInvalidFileNameChars().Contains(c) && c != '/' && c != '\\' && c != '.').ToArray());
-            if (string.IsNullOrWhiteSpace(safeTrackId)) return false;
-
-            string destFileName = $"{safeTrackId}{ext}";
-            string baseFull = Path.GetFullPath(_tracksDir) + Path.DirectorySeparatorChar;
-            string destFilePath = Path.GetFullPath(Path.Combine(_tracksDir, destFileName));
-            if (!destFilePath.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase)) return false;
+            string fullTracksDir = Path.GetFullPath(_tracksDir);
+            if (!fullTracksDir.EndsWith(Path.DirectorySeparatorChar))
+            {
+                fullTracksDir += Path.DirectorySeparatorChar;
+            }
+            string destFilePath = Path.GetFullPath(Path.Combine(fullTracksDir, $"{safeId}{ext}"));
+            if (!destFilePath.StartsWith(fullTracksDir, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
 
             File.Copy(sourceFilePath, destFilePath, true);
 
             lock (_lock)
             {
-                _localTracks[trackId] = destFilePath;
-                _remoteExceptions.Remove(trackId);
+                _localTracks[cleanId] = destFilePath;
+                _remoteExceptions.Remove(cleanId);
                 SaveLocalTracks();
                 SaveExceptions();
             }
 
-            _ = ReportCensorshipAsync(trackId, replaced: true);
+            _ = ReportCensorshipAsync(cleanId, replaced: true);
 
-            TrackReplacementChanged?.Invoke(this, trackId);
+            TrackReplacementChanged?.Invoke(this, cleanId);
             return true;
         }
         catch (Exception ex)
@@ -614,11 +645,12 @@ public sealed class FckCensorService : IFckCensorService
     public async Task<bool> ReportCensorshipAsync(string trackId, bool replaced = false)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return false;
-        if (!long.TryParse(trackId, out long numericId)) return false;
+        string cleanId = NormalizeTrackId(trackId);
+        if (!long.TryParse(cleanId, out long numericId)) return false;
 
         lock (_lock)
         {
-            if (_reportedTracks.Contains(trackId))
+            if (_reportedTracks.Contains(cleanId))
             {
                 return true;
             }
@@ -640,15 +672,16 @@ public sealed class FckCensorService : IFckCensorService
             request.Headers.Add("apikey", SupabaseKey);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", SupabaseKey);
 
-            using var response = await _httpClient.SendAsync(request).ConfigureAwait(false);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var response = await _httpClient.SendAsync(request, cts.Token).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 lock (_lock)
                 {
-                    _reportedTracks.Add(trackId);
+                    _reportedTracks.Add(cleanId);
                     SaveReported();
                 }
-                Debug.WriteLine($"[FckCensor] Successfully reported track {trackId} (replaced: {replaced})");
+                Debug.WriteLine($"[FckCensor] Successfully reported track {cleanId} (replaced: {replaced})");
                 return true;
             }
             else
@@ -670,8 +703,13 @@ public sealed class FckCensorService : IFckCensorService
 
         lock (_lock)
         {
-            return _reportedTracks.Contains(trackId);
+            return _reportedTracks.Contains(NormalizeTrackId(trackId));
         }
+    }
+
+    public void Dispose()
+    {
+        _httpClient.Dispose();
     }
 
     private void SaveLocalTracks()

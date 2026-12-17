@@ -18,7 +18,11 @@ public sealed class StringOrNumberConverter : JsonConverter<string>
                 {
                     return l.ToString();
                 }
-                return reader.GetDecimal().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (reader.TryGetDecimal(out decimal d))
+                {
+                    return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                return reader.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
             case JsonTokenType.Null:
                 return string.Empty;
             default:
@@ -48,7 +52,11 @@ public sealed class NullableStringOrNumberConverter : JsonConverter<string?>
                 {
                     return l.ToString();
                 }
-                return reader.GetDecimal().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (reader.TryGetDecimal(out decimal d))
+                {
+                    return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                return reader.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
             case JsonTokenType.Null:
                 return null;
             default:

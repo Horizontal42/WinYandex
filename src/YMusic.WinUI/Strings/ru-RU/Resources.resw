@@ -130,6 +130,7 @@
   <data name="TrackToast_PlayNext" xml:space="preserve"><value>Трек будет воспроизведён следующим</value></data>
   <data name="TrackToast_AddedToQueue" xml:space="preserve"><value>Трек добавлен в конец очереди</value></data>
   <data name="TrackToast_Liked" xml:space="preserve"><value>Добавлено в избранное</value></data>
+  <data name="TrackToast_LikeChangeFailed" xml:space="preserve"><value>Не удалось обновить избранное</value></data>
   <data name="TrackToast_Unliked" xml:space="preserve"><value>Удалено из избранного</value></data>
   <data name="TrackToast_Disliked" xml:space="preserve"><value>Не нравится (трек скрыт и пропущен)</value></data>
   <data name="TrackToast_Disliked_NoSkip" xml:space="preserve"><value>Не нравится (трек скрыт)</value></data>
@@ -260,4 +261,15 @@
   <data name="Login_SignInButton" xml:space="preserve"><value>Войти</value></data>
   <data name="Login_LoggingIn" xml:space="preserve"><value>Проверка токена...</value></data>
   <data name="Login_Error" xml:space="preserve"><value>Неверный токен или ошибка авторизации</value></data>
+
+  <!-- Track Context Menu & Overlay -->
+  <data name="TrackMenu_RemoveFromPlaylist" xml:space="preserve"><value>Удалить из этого плейлиста</value></data>
+  <data name="Overlay_NowPlaying" xml:space="preserve"><value>СЕЙЧАС ИГРАЕТ</value></data>
+  <data name="Overlay_Playing" xml:space="preserve"><value>ВОСПРОИЗВЕДЕНИЕ</value></data>
+  <data name="Overlay_Paused" xml:space="preserve"><value>ПАУЗА</value></data>
+  <data name="Overlay_NextTrack" xml:space="preserve"><value>СЛЕДУЮЩИЙ ТРЕК</value></data>
+  <data name="Overlay_PrevTrack" xml:space="preserve"><value>ПРЕДЫДУЩИЙ ТРЕК</value></data>
+  <data name="Overlay_Liked" xml:space="preserve"><value>ДОБАВЛЕНО В ИЗБРАННОЕ</value></data>
+  <data name="Overlay_Unliked" xml:space="preserve"><value>УДАЛЕНО ИЗ ИЗБРАННОГО</value></data>
+  <data name="Overlay_Volume" xml:space="preserve"><value>ГРОМКОСТЬ</value></data>
 </root>

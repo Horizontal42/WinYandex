@@ -10,6 +10,8 @@ public interface IYandexMusicService
     void SetOAuthToken(string token);
 
     event EventHandler? UnauthorizedResponseReceived;
+    event EventHandler? ConnectionChanged;
+    bool HasConnectionError { get; }
     event EventHandler? RegionRestrictionDetected;
 
     Task<UserProfile?> GetAccountStatusAsync(CancellationToken cancellationToken = default);
@@ -83,6 +85,7 @@ public interface IYandexMusicService
     void RecordPlayedWaveTrack(Track track);
 
     Task<List<LyricLine>> GetTrackLyricsAsync(string trackId, string? title = null, string? artist = null, double durationSeconds = 0, bool? lyricsAvailable = null, CancellationToken cancellationToken = default);
+    Task<bool> EnrichLyricsWithGeniusSingersAsync(string trackId, string? title, string? artist, IList<LyricLine> syncedLines, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Playlist>> GetPersonalPlaylistsAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Playlist>> GetEditorialPlaylistsAsync(CancellationToken cancellationToken = default);

@@ -63,6 +63,9 @@ public sealed class TrayNotificationService : ITrayNotificationService
 
     public bool IsExplicitExit { get; set; }
 
+    private readonly EventHandler<string> _languageChangedHandler;
+    private int _thumbButtonsRetryCount;
+
     public TrayNotificationService(
         IAudioPlayerService audioPlayer,
         IYandexMusicService musicService,
@@ -74,7 +77,8 @@ public sealed class TrayNotificationService : ITrayNotificationService
         _settingsService = settingsService;
         _loc = loc;
         _subclassProc = SubclassWindowProc;
-        _loc.LanguageChanged += (s, lang) => RequestUpdateTaskbarButtons();
+        _languageChangedHandler = (s, lang) => RequestUpdateTaskbarButtons();
+        _loc.LanguageChanged += _languageChangedHandler;
     }
 
     public void Initialize(ShellWindow shellWindow)
@@ -204,14 +208,16 @@ public sealed class TrayNotificationService : ITrayNotificationService
                 }
             }
 
-            if (!_thumbButtonsAdded && _shellWindow?.DispatcherQueue != null)
+            if (!_thumbButtonsAdded && !_disposed && _thumbButtonsRetryCount < 5 && _shellWindow?.DispatcherQueue != null)
             {
+                _thumbButtonsRetryCount++;
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(400);
+                    if (_disposed || _thumbButtonsAdded) return;
                     _shellWindow?.DispatcherQueue.TryEnqueue(() =>
                     {
-                        if (!_thumbButtonsAdded)
+                        if (!_disposed && !_thumbButtonsAdded)
                         {
                             InitializeThumbnailButtons();
                         }
@@ -406,7 +412,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
                     var track = _audioPlayer.CurrentTrack;
                     if (track != null)
                     {
-                        string trackId = track.Id;
+                        string trackId = track.LibraryTrackId;
                         bool currentlyLiked = _musicService.IsTrackLiked(trackId);
                         if (!currentlyLiked)
                         {
@@ -963,7 +969,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
                 case ID_LIKE:
                     if (_audioPlayer.CurrentTrack != null)
                     {
-                        string trackId = _audioPlayer.CurrentTrack.Id;
+                        string trackId = _audioPlayer.CurrentTrack.LibraryTrackId;
                         if (!_musicService.IsTrackLiked(trackId))
                         {
                             _ = _musicService.LikeTrackAsync(trackId);
@@ -1080,6 +1086,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
         if (_disposed) return;
         _disposed = true;
 
+        _loc.LanguageChanged -= _languageChangedHandler;
         _audioPlayer.CurrentTrackChanged -= OnCurrentTrackChanged;
         _audioPlayer.IsPlayingChanged -= OnIsPlayingChanged;
         _audioPlayer.IsShuffleChanged -= OnShuffleChanged;
@@ -1092,6 +1099,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
             RemoveTrayIcon();
         }
 
+        IntPtr trayIcon = _hIcon;
         if (_hIcon != IntPtr.Zero)
         {
             DestroyIcon(_hIcon);
@@ -1113,7 +1121,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
 
         foreach (var icon in _iconCache.Values)
         {
-            if (icon != IntPtr.Zero)
+            if (icon != IntPtr.Zero && icon != trayIcon)
             {
                 DestroyIcon(icon);
             }

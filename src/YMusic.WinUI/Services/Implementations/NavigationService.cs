@@ -40,31 +40,30 @@ public sealed class NavigationService : INavigationService
         if (album == null || _shellWindow == null) return;
 
         var playlistsVm = App.GetService<PlaylistsViewModel>();
-
-        // If this album is already open and visible on PlaylistsPage, highlight target track
-        if (playlistsVm.IsDetailOpen && playlistsVm.SelectedAlbum?.Id == album.Id &&
-            _shellWindow.IsPlaylistsPageActive &&
-            _shellWindow.CurrentPlaylistsPage?.IsDetailViewVisible == true)
-        {
-            if (isFromPinned)
-            {
-                playlistsVm.IsBackButtonVisible = false;
-            }
-            if (!string.IsNullOrEmpty(targetTrackId))
-            {
-                _shellWindow.CurrentPlaylistsPage?.HighlightTrack(targetTrackId);
-            }
-            return;
-        }
-
         var tcs = new TaskCompletionSource();
 
         void Execute()
         {
             try
             {
-                playlistsVm.SelectedCategoryIndex = 1; // Albums tab
+                // If this album is already open and visible on PlaylistsPage, highlight target track
+                if (playlistsVm.IsDetailOpen && playlistsVm.SelectedAlbum?.Id == album.Id &&
+                    _shellWindow.IsPlaylistsPageActive &&
+                    _shellWindow.CurrentPlaylistsPage?.IsDetailViewVisible == true)
+                {
+                    if (isFromPinned)
+                    {
+                        playlistsVm.IsBackButtonVisible = false;
+                    }
+                    if (!string.IsNullOrEmpty(targetTrackId))
+                    {
+                        _shellWindow.CurrentPlaylistsPage?.HighlightTrack(targetTrackId);
+                    }
+                    tcs.TrySetResult();
+                    return;
+                }
 
+                playlistsVm.SelectedCategoryIndex = 1; // Albums tab
                 async System.Threading.Tasks.Task LoadAsync()
                 {
                     try
@@ -138,30 +137,29 @@ public sealed class NavigationService : INavigationService
         if (playlist == null || _shellWindow == null) return;
 
         var playlistsVm = App.GetService<PlaylistsViewModel>();
-
-        // If this playlist is already open and visible on PlaylistsPage, do nothing
-        if (playlistsVm.IsDetailOpen &&
-            playlistsVm.SelectedPlaylist?.Uid == playlist.Uid &&
-            playlistsVm.SelectedPlaylist?.Kind == playlist.Kind &&
-            playlistsVm.SelectedAlbum == null &&
-            _shellWindow.IsPlaylistsPageActive &&
-            _shellWindow.CurrentPlaylistsPage?.IsDetailViewVisible == true)
-        {
-            if (isFromPinned)
-            {
-                playlistsVm.IsBackButtonVisible = false;
-            }
-            return;
-        }
-
         var tcs = new TaskCompletionSource();
 
         void Execute()
         {
             try
             {
-                playlistsVm.SelectedCategoryIndex = 0; // Playlists tab
+                // If this playlist is already open and visible on PlaylistsPage, do nothing
+                if (playlistsVm.IsDetailOpen &&
+                    playlistsVm.SelectedPlaylist?.Uid == playlist.Uid &&
+                    playlistsVm.SelectedPlaylist?.Kind == playlist.Kind &&
+                    playlistsVm.SelectedAlbum == null &&
+                    _shellWindow.IsPlaylistsPageActive &&
+                    _shellWindow.CurrentPlaylistsPage?.IsDetailViewVisible == true)
+                {
+                    if (isFromPinned)
+                    {
+                        playlistsVm.IsBackButtonVisible = false;
+                    }
+                    tcs.TrySetResult();
+                    return;
+                }
 
+                playlistsVm.SelectedCategoryIndex = 0; // Playlists tab
                 async System.Threading.Tasks.Task LoadAsync()
                 {
                     try
@@ -228,14 +226,8 @@ public sealed class NavigationService : INavigationService
             {
                 _ = _shellWindow.NavigateToArtistAsync(artist).ContinueWith(t =>
                 {
-                    if (t.IsFaulted && t.Exception != null)
-                    {
-                        tcs.TrySetException(t.Exception);
-                    }
-                    else
-                    {
-                        tcs.TrySetResult();
-                    }
+                    if (t.IsFaulted && t.Exception != null) tcs.TrySetException(t.Exception.InnerExceptions);
+                    else tcs.TrySetResult();
                 });
             }
             catch (Exception ex)
@@ -269,14 +261,8 @@ public sealed class NavigationService : INavigationService
             {
                 _ = _shellWindow.NavigateToArtistByIdAsync(artistId, artistName).ContinueWith(t =>
                 {
-                    if (t.IsFaulted && t.Exception != null)
-                    {
-                        tcs.TrySetException(t.Exception);
-                    }
-                    else
-                    {
-                        tcs.TrySetResult();
-                    }
+                    if (t.IsFaulted && t.Exception != null) tcs.TrySetException(t.Exception.InnerExceptions);
+                    else tcs.TrySetResult();
                 });
             }
             catch (Exception ex)

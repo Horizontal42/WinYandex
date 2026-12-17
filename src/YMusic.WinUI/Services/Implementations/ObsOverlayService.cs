@@ -20,14 +20,18 @@ public sealed class ObsOverlayService : IObsOverlayService
     private CancellationTokenSource? _cts;
     private readonly List<HttpListenerResponse> _sseClients = new();
     private readonly object _sseLock = new();
+    private readonly SemaphoreSlim _broadcastGate = new(1, 1);
 
+    private const int MaxSseClients = 16;
+    private const long MaxLogSizeBytes = 1024 * 1024;
+    private static readonly object _logLock = new();
     private bool _isInitialized;
     private bool _disposed;
     private string? _lastTrackId;
     private bool _lastIsPlaying;
 
     public bool IsRunning => _listener != null && _listener.IsListening;
-    public int Port => _settingsService.ObsOverlayPort > 0 ? _settingsService.ObsOverlayPort : 21337;
+    public int Port => (_settingsService.ObsOverlayPort is > 0 and <= 65535) ? _settingsService.ObsOverlayPort : 21337;
     public string WidgetUrl => $"http://localhost:{Port}/widget";
 
     public ObsOverlayService(IAudioPlayerService audioPlayer, ISettingsService settingsService)
@@ -83,6 +87,9 @@ public sealed class ObsOverlayService : IObsOverlayService
             catch (Exception ex)
             {
                 Log($"Failed to start HTTP listener on port {Port}: {ex.Message}");
+                try { _cts?.Cancel(); _cts?.Dispose(); } catch { }
+                _cts = null;
+                try { _listener?.Close(); } catch { }
                 _listener = null;
             }
         }
@@ -207,7 +214,7 @@ public sealed class ObsOverlayService : IObsOverlayService
             durationMs = track?.DurationMs > 0 ? track.DurationMs : (long)duration.TotalMilliseconds,
             formattedPosition = position.ToString(@"m\:ss"),
             formattedDuration = duration.ToString(@"m\:ss"),
-            isExplicit = track?.IsDimmed == false && track.Title.Contains("explicit", StringComparison.OrdinalIgnoreCase),
+            isExplicit = string.Equals(track?.ContentWarning, "explicit", StringComparison.OrdinalIgnoreCase),
             isFckCensor = track?.IsReplaced == true
         };
 
@@ -216,48 +223,44 @@ public sealed class ObsOverlayService : IObsOverlayService
 
     private void BroadcastState()
     {
+        List<HttpListenerResponse> clientsSnapshot;
         lock (_sseLock)
         {
             if (_sseClients.Count == 0) return;
+            clientsSnapshot = new List<HttpListenerResponse>(_sseClients);
         }
 
         string json = BuildCurrentStateJson();
-        string sseData = $"data: {json}\n\n";
-        byte[] bytes = Encoding.UTF8.GetBytes(sseData);
+        byte[] bytes = Encoding.UTF8.GetBytes($"data: {json}\n\n");
 
-        List<HttpListenerResponse> snapshot;
-        lock (_sseLock)
+        _ = Task.Run(async () =>
         {
-            if (_sseClients.Count == 0) return;
-            snapshot = _sseClients.ToList();
-        }
-
-        List<HttpListenerResponse>? dead = null;
-        foreach (var response in snapshot)
-        {
+            await _broadcastGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                response.OutputStream.Write(bytes, 0, bytes.Length);
-                response.OutputStream.Flush();
-            }
-            catch
-            {
-                try { response.Close(); } catch { }
-                dead ??= new List<HttpListenerResponse>();
-                dead.Add(response);
-            }
-        }
-
-        if (dead != null)
-        {
-            lock (_sseLock)
-            {
-                foreach (var d in dead)
+                foreach (var response in clientsSnapshot)
                 {
-                    _sseClients.Remove(d);
+                    try
+                    {
+                        using var writeCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        await response.OutputStream.WriteAsync(bytes, writeCts.Token).ConfigureAwait(false);
+                        await response.OutputStream.FlushAsync(writeCts.Token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        lock (_sseLock)
+                        {
+                            _sseClients.Remove(response);
+                        }
+                        try { response.Close(); } catch { }
+                    }
                 }
             }
-        }
+            finally
+            {
+                _broadcastGate.Release();
+            }
+        });
     }
 
     private async Task ListenLoopAsync(HttpListener listener, CancellationToken ct)
@@ -284,24 +287,35 @@ public sealed class ObsOverlayService : IObsOverlayService
     {
         var request = context.Request;
         var response = context.Response;
-        string path = "";
+        // CORS headers restricted to localhost origins
+        string? origin = request.Headers["Origin"];
+        if (!string.IsNullOrWhiteSpace(origin) &&
+            Uri.TryCreate(origin, UriKind.Absolute, out var originUri) &&
+            (string.Equals(originUri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(originUri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)))
+        {
+            response.Headers.Add("Access-Control-Allow-Origin", origin);
+            response.Headers.Add("Vary", "Origin");
+        }
+        else
+        {
+            response.Headers.Add("Access-Control-Allow-Origin", $"http://localhost:{Port}");
+        }
+        response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
+        response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
+
+        if (request.HttpMethod.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
+        {
+            response.StatusCode = 204;
+            response.Close();
+            return;
+        }
+
+        string path = request.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "";
+        if (string.IsNullOrEmpty(path)) path = "/";
 
         try
         {
-            // CORS headers for all responses
-            response.Headers.Add("Access-Control-Allow-Origin", "*");
-            response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
-            response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
-
-            if (request.HttpMethod.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
-            {
-                response.StatusCode = 204;
-                response.Close();
-                return;
-            }
-
-            path = request.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "";
-            if (string.IsNullOrEmpty(path)) path = "/";
             switch (path)
             {
                 case "":
@@ -336,9 +350,11 @@ public sealed class ObsOverlayService : IObsOverlayService
                 case "/cover":
                     // Direct redirect to current cover image
                     string? coverUrl = _audioPlayer.CurrentTrack?.GetCoverUrl(400);
-                    if (!string.IsNullOrWhiteSpace(coverUrl))
+                    if (!string.IsNullOrWhiteSpace(coverUrl) &&
+                        Uri.TryCreate(coverUrl, UriKind.Absolute, out var coverUri) &&
+                        coverUri.Scheme == Uri.UriSchemeHttps)
                     {
-                        response.Redirect(coverUrl);
+                        response.Redirect(coverUri.ToString());
                         response.Close();
                     }
                     else
@@ -380,6 +396,11 @@ public sealed class ObsOverlayService : IObsOverlayService
 
         lock (_sseLock)
         {
+            if (!IsRunning || _sseClients.Count >= MaxSseClients)
+            {
+                try { response.Close(); } catch { }
+                return;
+            }
             _sseClients.Add(response);
         }
     }
@@ -426,6 +447,7 @@ public sealed class ObsOverlayService : IObsOverlayService
                 _audioPlayer.PositionChanged -= OnPositionChanged;
                 _settingsService.SettingChanged -= OnSettingChanged;
                 Stop();
+                _broadcastGate.Dispose();
             }
             catch (Exception ex)
             {
@@ -441,10 +463,21 @@ public sealed class ObsOverlayService : IObsOverlayService
 
         try
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(appData, "YMusic");
-            Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "obs_overlay.log"), formatted + Environment.NewLine);
+            lock (_logLock)
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string dir = Path.Combine(appData, "YMusic");
+                Directory.CreateDirectory(dir);
+                string logPath = Path.Combine(dir, "obs_overlay.log");
+                if (File.Exists(logPath) && new FileInfo(logPath).Length > MaxLogSizeBytes)
+                {
+                    File.WriteAllText(logPath, formatted + Environment.NewLine);
+                }
+                else
+                {
+                    File.AppendAllText(logPath, formatted + Environment.NewLine);
+                }
+            }
         }
         catch { }
     }
@@ -1090,33 +1123,53 @@ public sealed class ObsOverlayService : IObsOverlayService
             }
         }
 
+        let pendingTransitionData = null;
+
         function triggerTrackTransition(data) {
-            if (isTransitioning) return;
+            if (isTransitioning) {
+                pendingTransitionData = data;
+                return;
+            }
             isTransitioning = true;
             currentTrackId = data.trackId;
 
             // Step 1: Smooth Exit Animation
             root.classList.add('anim-exit');
 
-            // Step 2: Preload new album cover image in background to avoid any visual flicker
-            const tempImg = new Image();
-            tempImg.crossOrigin = 'anonymous';
-            tempImg.onload = tempImg.onerror = () => {
+            let finished = false;
+            const runEnter = () => {
+                if (finished) return;
+                finished = true;
                 setTimeout(() => {
-                    // Update content while hidden
                     applyTrackData(data);
-
-                    // Step 3: Enter Animation
                     root.classList.remove('anim-exit');
                     root.classList.add('anim-enter');
 
                     setTimeout(() => {
                         root.classList.remove('anim-enter');
                         isTransitioning = false;
+                        if (pendingTransitionData && pendingTransitionData.trackId !== currentTrackId) {
+                            const next = pendingTransitionData;
+                            pendingTransitionData = null;
+                            triggerTrackTransition(next);
+                        } else {
+                            pendingTransitionData = null;
+                        }
                     }, 450);
                 }, 220);
             };
-            tempImg.src = data.coverUrl || '';
+
+            if (!data.coverUrl) {
+                runEnter();
+                return;
+            }
+
+            // Step 2: Preload new album cover image in background (with 2s safety timeout)
+            const tempImg = new Image();
+            tempImg.crossOrigin = 'anonymous';
+            tempImg.onload = tempImg.onerror = runEnter;
+            setTimeout(runEnter, 2000);
+            tempImg.src = data.coverUrl;
         }
 
         function applyTrackData(data) {

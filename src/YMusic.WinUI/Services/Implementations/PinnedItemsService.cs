@@ -18,6 +18,7 @@ public sealed class PinnedItemsService : IPinnedItemsService
 {
     private readonly string _filePath;
     private readonly object _lock = new();
+    private readonly object _saveFileLock = new();
     private readonly List<PinnedItemRecord> _records = new();
 
     public event EventHandler<string>? PinStateChanged;
@@ -83,6 +84,31 @@ public sealed class PinnedItemsService : IPinnedItemsService
                 }
             }
         });
+    }
+
+    public void UpdatePinnedMetadata(string key, string? title, string? coverUrl)
+    {
+        bool changed = false;
+        lock (_lock)
+        {
+            var existing = _records.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (existing == null) return;
+
+            if (!string.IsNullOrWhiteSpace(title) && !string.Equals(existing.Title, title, StringComparison.Ordinal))
+            {
+                existing.Title = title;
+                changed = true;
+            }
+            if (!string.IsNullOrWhiteSpace(coverUrl) && !string.Equals(existing.CoverUrl, coverUrl, StringComparison.Ordinal))
+            {
+                existing.CoverUrl = coverUrl;
+                changed = true;
+            }
+            if (changed)
+            {
+                Save();
+            }
+        }
     }
 
     public static string MakePlaylistKey(long uid, int kind) => $"playlist:{uid}:{kind}";

@@ -154,6 +154,18 @@ public sealed partial class Track : ObservableObject
         }
     }
 
+    [JsonIgnore]
+    public string LibraryTrackId
+    {
+        get
+        {
+            long albumId = Albums?.FirstOrDefault()?.Id ?? 0;
+            return albumId > 0 && !string.IsNullOrWhiteSpace(Id) && !Id.Contains(':')
+                ? $"{Id}:{albumId}"
+                : Id;
+        }
+    }
+
     public void RefreshReplacedStatus()
     {
         if (IsTrackReplacedChecker != null && !string.IsNullOrWhiteSpace(_id))
@@ -217,6 +229,9 @@ public sealed partial class Track : ObservableObject
 
     [JsonPropertyName("lyricsInfo")]
     public TrackLyricsInfo? LyricsInfo { get; set; }
+
+    [JsonPropertyName("contentWarning")]
+    public string? ContentWarning { get; set; }
 
     [JsonIgnore]
     public bool HasLyricsOnYandex => LyricsAvailable || (LyricsInfo != null && (LyricsInfo.HasAvailableTextLyrics || LyricsInfo.HasAvailableSyncLyrics));

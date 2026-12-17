@@ -231,11 +231,14 @@ public sealed partial class ExploreViewModel : BaseViewModel
                        nameof(ISettingsService.ShowEditorialPlaylistsOnHome) or
                        nameof(ISettingsService.ShowChartOnHome))
         {
-            OnPropertyChanged(nameof(ShowWave));
-            OnPropertyChanged(nameof(ShowPersonalPlaylists));
-            OnPropertyChanged(nameof(ShowNewReleases));
-            OnPropertyChanged(nameof(ShowEditorialPlaylists));
-            OnPropertyChanged(nameof(ShowChart));
+            RunOnUi(() =>
+            {
+                OnPropertyChanged(nameof(ShowWave));
+                OnPropertyChanged(nameof(ShowPersonalPlaylists));
+                OnPropertyChanged(nameof(ShowNewReleases));
+                OnPropertyChanged(nameof(ShowEditorialPlaylists));
+                OnPropertyChanged(nameof(ShowChart));
+            });
         }
     }
 
@@ -613,8 +616,8 @@ public sealed partial class ExploreViewModel : BaseViewModel
         try
         {
             bool ok = targetLiked
-                ? await _musicService.LikeTrackAsync(track.Id).ConfigureAwait(false)
-                : await _musicService.UnlikeTrackAsync(track.Id).ConfigureAwait(false);
+                ? await _musicService.LikeTrackAsync(track.LibraryTrackId).ConfigureAwait(false)
+                : await _musicService.UnlikeTrackAsync(track.LibraryTrackId).ConfigureAwait(false);
             if (!ok)
             {
                 RunOnUi(() => track.IsLiked = !targetLiked);
@@ -770,6 +773,22 @@ public sealed partial class ExploreViewModel : BaseViewModel
                 IsDetailPinned = _pinnedItemsService.IsPinned(key);
                 ActiveAlbum.IsPinned = IsDetailPinned;
             }
+        });
+    }
+
+    public void Reset()
+    {
+        RunOnUi(() =>
+        {
+            HasLoaded = false;
+            PersonalPlaylists.Clear();
+            NewReleases.Clear();
+            EditorialPlaylists.Clear();
+            ChartTracks.Clear();
+            DetailTracks.Clear();
+            ActivePlaylist = null;
+            ActiveAlbum = null;
+            IsDetailOpen = false;
         });
     }
 }

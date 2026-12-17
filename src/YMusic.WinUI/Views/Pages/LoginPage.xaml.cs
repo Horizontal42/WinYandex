@@ -34,7 +34,7 @@ public sealed partial class LoginPage : Page
         StopClipboardListener();
         try
         {
-            if (OAuthWebView.CoreWebView2 != null)
+            if (OAuthWebView?.CoreWebView2 != null)
             {
                 OAuthWebView.CoreWebView2.SourceChanged -= OnWebViewSourceChanged;
                 OAuthWebView.CoreWebView2.Stop();

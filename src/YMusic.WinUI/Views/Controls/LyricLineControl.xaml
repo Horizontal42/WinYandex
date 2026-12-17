@@ -16,9 +16,43 @@
     mc:Ignorable="d">
 
     <Grid x:Name="RootGrid" Margin="0,3">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Genius Singer / Section Pill (sits cleanly above the lyric pill) -->
+        <Border x:Name="SectionBadgeBorder"
+                Grid.Row="0"
+                HorizontalAlignment="Left"
+                Background="#24FFFFFF"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10,4"
+                Margin="4,4,0,6"
+                Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon x:Name="SectionBadgeIcon"
+                          Glyph="&#xE720;"
+                          FontSize="11"
+                          Foreground="#E6FFFFFF"
+                          VerticalAlignment="Center"
+                          Visibility="Collapsed" />
+                <TextBlock x:Name="SectionBadgeTextBlock"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="#E6FFFFFF"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+        </Border>
+
         <!-- ContentContainer holds BOTH ActivePillBorder and Text Content, ensuring they never desynchronize -->
         <Border x:Name="ContentContainer"
+                Grid.Row="1"
                 HorizontalAlignment="Stretch"
+                Background="Transparent"
+                helpers:CursorHelper.UseHandCursor="True"
                 RenderTransformOrigin="0.0, 0.5">
             <Border.RenderTransform>
                 <TransformGroup>

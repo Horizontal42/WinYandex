@@ -852,7 +852,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ToggleLikeArtist Error] {ex.Message}");
-            IsLiked = !targetLiked;
+            RunOnUi(() => IsLiked = !targetLiked);
         }
     }
 
@@ -862,23 +862,12 @@ public sealed partial class ArtistViewModel : BaseViewModel
         if (track == null) return;
 
         bool newLiked = !track.IsLiked;
-        track.IsLiked = newLiked;
-
-        try
+        bool saved = newLiked
+            ? await _musicService.LikeTrackAsync(track.LibraryTrackId)
+            : await _musicService.UnlikeTrackAsync(track.LibraryTrackId);
+        if (saved)
         {
-            if (newLiked)
-            {
-                await _musicService.LikeTrackAsync(track.Id).ConfigureAwait(false);
-            }
-            else
-            {
-                await _musicService.UnlikeTrackAsync(track.Id).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[ToggleLikeTrack Error] {ex.Message}");
-            track.IsLiked = !newLiked;
+            track.IsLiked = newLiked;
         }
     }
 

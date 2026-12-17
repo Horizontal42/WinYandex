@@ -227,15 +227,25 @@ public static class TrackMenuHelper
         };
         likeItem.Click += async (s, e) =>
         {
-            if (isLiked)
+            try
             {
-                await musicService.UnlikeTrackAsync(track.Id);
-                playerVm.ShowToast(GetLoc("TrackToast_Unliked", isEn ? "Removed from favorites" : "Удалено из избранного"));
+                bool saved = isLiked
+                    ? await musicService.UnlikeTrackAsync(track.LibraryTrackId)
+                    : await musicService.LikeTrackAsync(track.LibraryTrackId);
+                if (!saved)
+                {
+                    playerVm.ShowToast(GetLoc("TrackToast_LikeChangeFailed", isEn ? "Couldn't update favorites" : "Не удалось обновить избранное"));
+                    return;
+                }
+
+                track.IsLiked = !isLiked;
+                playerVm.ShowToast(isLiked
+                    ? GetLoc("TrackToast_Unliked", isEn ? "Removed from favorites" : "Удалено из избранного")
+                    : GetLoc("TrackToast_Liked", isEn ? "Added to favorites" : "Добавлено в избранное"));
             }
-            else
+            catch (Exception ex)
             {
-                await musicService.LikeTrackAsync(track.Id);
-                playerVm.ShowToast(GetLoc("TrackToast_Liked", isEn ? "Added to favorites" : "Добавлено в избранное"));
+                System.Diagnostics.Debug.WriteLine($"[TrackMenu Like Error] {ex.Message}");
             }
         };
         flyout.Items.Add(likeItem);
@@ -254,23 +264,34 @@ public static class TrackMenuHelper
         };
         dislikeItem.Click += async (s, e) =>
         {
-            if (isDisliked)
+            try
             {
-                await musicService.UndislikeTrackAsync(track.Id);
-                playerVm.ShowToast(GetLoc("TrackToast_Undisliked", isEn ? "Removed from disliked" : "Удалено из «Не нравится»"));
-            }
-            else
-            {
-                await musicService.DislikeTrackAsync(track.Id);
-                if (Track.IsSameTrackId(audioPlayer.CurrentTrack?.Id, track.Id))
+                if (isDisliked)
                 {
-                    playerVm.ShowToast(GetLoc("TrackToast_Disliked", isEn ? "Track disliked & skipped" : "Не нравится (трек скрыт и пропущен)"));
-                    await audioPlayer.NextAsync().ConfigureAwait(false);
+                    await musicService.UndislikeTrackAsync(track.Id);
+                    playerVm.ShowToast(GetLoc("TrackToast_Undisliked", isEn ? "Removed from disliked" : "Удалено из «Не нравится»"));
                 }
                 else
                 {
-                    playerVm.ShowToast(GetLoc("TrackToast_Disliked_NoSkip", isEn ? "Track disliked" : "Не нравится (трек скрыт)"));
+                    await musicService.DislikeTrackAsync(track.Id);
+                    if (Track.IsSameTrackId(audioPlayer.CurrentTrack?.Id, track.Id))
+                    {
+                        if (audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave)
+                        {
+                            App.GetService<WaveViewModel>()?.NotifyTrackDisliked(track);
+                        }
+                        playerVm.ShowToast(GetLoc("TrackToast_Disliked", isEn ? "Track disliked & skipped" : "Не нравится (трек скрыт и пропущен)"));
+                        await audioPlayer.NextAsync().ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        playerVm.ShowToast(GetLoc("TrackToast_Disliked_NoSkip", isEn ? "Track disliked" : "Не нравится (трек скрыт)"));
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[TrackMenu Dislike Error] {ex.Message}");
             }
         };
         flyout.Items.Add(dislikeItem);
@@ -314,17 +335,24 @@ public static class TrackMenuHelper
                     };
                     plItem.Click += async (senderPl, argsPl) =>
                     {
-                        long ownerUid = pl.Uid > 0 ? pl.Uid : (pl.Owner?.Uid ?? 0);
-                        string? albumId = track.Albums?.FirstOrDefault()?.Id.ToString();
-                        bool ok = await musicService.AddTrackToPlaylistAsync(ownerUid, pl.Kind, track.Id, albumId);
-                        if (ok)
+                        try
                         {
-                            string tpl = GetLoc("TrackToast_AddedToPlaylist", isEn ? "Added to \"{0}\"" : "Добавлено в плейлист «{0}»");
-                            playerVm.ShowToast(string.Format(tpl, pl.Title));
+                            long ownerUid = pl.Uid > 0 ? pl.Uid : (pl.Owner?.Uid ?? 0);
+                            string? albumId = track.Albums?.FirstOrDefault()?.Id.ToString();
+                            bool ok = await musicService.AddTrackToPlaylistAsync(ownerUid, pl.Kind, track.Id, albumId);
+                            if (ok)
+                            {
+                                string tpl = GetLoc("TrackToast_AddedToPlaylist", isEn ? "Added to \"{0}\"" : "Добавлено в плейлист «{0}»");
+                                playerVm.ShowToast(string.Format(tpl, pl.Title));
+                            }
+                            else
+                            {
+                                playerVm.ShowToast(GetLoc("TrackToast_AddToPlaylistFailed", isEn ? "Failed to add to playlist" : "Не удалось добавить в плейлист"));
+                            }
                         }
-                        else
+                        catch (Exception ex)
                         {
-                            playerVm.ShowToast(GetLoc("TrackToast_AddToPlaylistFailed", isEn ? "Failed to add to playlist" : "Не удалось добавить в плейлист"));
+                            System.Diagnostics.Debug.WriteLine($"[TrackMenu AddToPlaylist Error] {ex.Message}");
                         }
                     };
                     addToPlaylistItem.Items.Add(plItem);
@@ -360,7 +388,14 @@ public static class TrackMenuHelper
                 };
                 removeFromPlaylistItem.Click += async (s, e) =>
                 {
-                    await playlistsVm.RemoveTrackFromCurrentPlaylistAsync(track);
+                    try
+                    {
+                        await playlistsVm.RemoveTrackFromCurrentPlaylistAsync(track);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[TrackMenu RemoveFromPlaylist Error] {ex.Message}");
+                    }
                 };
                 flyout.Items.Add(removeFromPlaylistItem);
             }
@@ -594,10 +629,17 @@ public static class TrackMenuHelper
             };
             removeReplacementItem.Click += async (s, e) =>
             {
-                bool ok = await fckService.RemoveReplacementAsync(track.Id);
-                if (ok)
+                try
                 {
-                    playerVm.ShowToast("Трек восстановлен к оригиналу");
+                    bool ok = await fckService.RemoveReplacementAsync(track.Id);
+                    if (ok)
+                    {
+                        playerVm.ShowToast(isEn ? "Track restored to original" : "Трек восстановлен к оригиналу");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[TrackMenu RemoveReplacement Error] {ex.Message}");
                 }
             };
             flyout.Items.Add(removeReplacementItem);
@@ -609,7 +651,14 @@ public static class TrackMenuHelper
             };
             changeFileItem.Click += async (s, e) =>
             {
-                await ReplaceTrackWithPickerAsync(track.Id, fckService, playerVm);
+                try
+                {
+                    await ReplaceTrackWithPickerAsync(track.Id, fckService, playerVm, isEn);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[TrackMenu ChangeFile Error] {ex.Message}");
+                }
             };
             flyout.Items.Add(changeFileItem);
         }
@@ -622,7 +671,14 @@ public static class TrackMenuHelper
             };
             replaceTrackItem.Click += async (s, e) =>
             {
-                await ReplaceTrackWithPickerAsync(track.Id, fckService, playerVm);
+                try
+                {
+                    await ReplaceTrackWithPickerAsync(track.Id, fckService, playerVm, isEn);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[TrackMenu ReplaceTrack Error] {ex.Message}");
+                }
             };
             flyout.Items.Add(replaceTrackItem);
 
@@ -635,10 +691,17 @@ public static class TrackMenuHelper
                 };
                 reportItem.Click += async (s, e) =>
                 {
-                    bool ok = await fckService.ReportCensorshipAsync(track.Id, replaced: false);
-                    if (ok)
+                    try
                     {
-                        playerVm.ShowToast("Спасибо! Трек скоро будет добавлен в базу.");
+                        bool ok = await fckService.ReportCensorshipAsync(track.Id, replaced: false);
+                        if (ok)
+                        {
+                            playerVm.ShowToast(isEn ? "Thank you! Track will be added soon." : "Спасибо! Трек скоро будет добавлен в базу.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[TrackMenu ReportCensorship Error] {ex.Message}");
                     }
                 };
                 flyout.Items.Add(reportItem);
@@ -648,7 +711,7 @@ public static class TrackMenuHelper
         return flyout;
     }
 
-    private static async Task ReplaceTrackWithPickerAsync(string trackId, IFckCensorService fckService, PlayerBarViewModel playerVm)
+    private static async Task ReplaceTrackWithPickerAsync(string trackId, IFckCensorService fckService, PlayerBarViewModel playerVm, bool isEn)
     {
         try
         {
@@ -675,14 +738,14 @@ public static class TrackMenuHelper
                 bool ok = await fckService.ReplaceTrackWithFileAsync(trackId, file.Path);
                 if (ok)
                 {
-                    playerVm.ShowToast("Трек успешно подменён (FckCensor)");
+                    playerVm.ShowToast(isEn ? "Track replaced (FckCensor)" : "Трек успешно подменён (FckCensor)");
                 }
             }
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ReplaceTrackWithPicker Error] {ex.Message}");
-            playerVm.ShowToast("Ошибка при выборе аудиофайла");
+            playerVm.ShowToast(isEn ? "Error selecting audio file" : "Ошибка при выборе аудиофайла");
         }
     }
 }

@@ -186,7 +186,7 @@ public sealed partial class YandexMusicService
                     {
                         try
                         {
-                            var lrcContent = await _httpClient.GetStringAsync(apiResult.Result.DownloadUrl, cancellationToken).ConfigureAwait(false);
+                            var lrcContent = (Uri.TryCreate(apiResult.Result.DownloadUrl, UriKind.Absolute, out var lrcUri) && lrcUri.Scheme == Uri.UriSchemeHttps) ? await _externalDownloadClient.GetStringAsync(lrcUri, cancellationToken).ConfigureAwait(false) : string.Empty;
                             var parsed = LyricLine.ParseLrc(lrcContent, durationSeconds);
                             if (parsed.Count > 0) return parsed;
                         }
@@ -235,7 +235,7 @@ public sealed partial class YandexMusicService
                     {
                         try
                         {
-                            rawLyrics = await _httpClient.GetStringAsync(lyrics.DownloadUrl, cancellationToken).ConfigureAwait(false);
+                            rawLyrics = (Uri.TryCreate(lyrics.DownloadUrl, UriKind.Absolute, out var supLrcUri) && supLrcUri.Scheme == Uri.UriSchemeHttps) ? await _externalDownloadClient.GetStringAsync(supLrcUri, cancellationToken).ConfigureAwait(false) : null;
                         }
                         catch { }
                     }
@@ -504,10 +504,80 @@ public sealed partial class YandexMusicService
         return (null, null, false);
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<GeniusSectionBlock>?> _geniusSectionsCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public sealed record GeniusSectionBlock(string? SectionLabel, string? SingerName, List<string> Lines);
+
+    public async Task<bool> EnrichLyricsWithGeniusSingersAsync(
+        string trackId,
+        string? title,
+        string? artist,
+        IList<LyricLine> syncedLines,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(trackId) ||
+            syncedLines == null ||
+            syncedLines.Count == 0 ||
+            string.IsNullOrWhiteSpace(title) ||
+            string.IsNullOrWhiteSpace(artist) ||
+            IsLikelyInstrumental(title, null))
+        {
+            return false;
+        }
+
+        string cleanTrackId = trackId.Contains(':') ? trackId.Split(':')[0] : trackId;
+
+        if (!_geniusSectionsCache.TryGetValue(cleanTrackId, out var blocks))
+        {
+            var (rawGenius, isInst) = await FetchRawGeniusLyricsAsync(title, artist, cancellationToken).ConfigureAwait(false);
+            if (isInst || string.IsNullOrWhiteSpace(rawGenius))
+            {
+                _geniusSectionsCache[cleanTrackId] = null;
+                return false;
+            }
+
+            blocks = ParseGeniusSections(rawGenius);
+            if (!blocks.Any(b => !string.IsNullOrWhiteSpace(b.SingerName) || !string.IsNullOrWhiteSpace(b.SectionLabel)))
+            {
+                _geniusSectionsCache[cleanTrackId] = null;
+                return false;
+            }
+
+            if (_geniusSectionsCache.Count > 200)
+            {
+                foreach (var k in _geniusSectionsCache.Keys.Take(100))
+                {
+                    _geniusSectionsCache.TryRemove(k, out _);
+                }
+            }
+            _geniusSectionsCache[cleanTrackId] = blocks;
+        }
+
+        if (blocks == null || blocks.Count == 0)
+        {
+            return false;
+        }
+
+        return ApplyGeniusSectionsToSyncedLines(syncedLines, blocks);
+    }
+
     private async Task<(List<LyricLine>? Lines, bool IsInstrumental)> FetchFromGeniusAsync(
         string title,
         string? artist,
         double durationSeconds,
+        CancellationToken cancellationToken)
+    {
+        var (rawLyrics, isInst) = await FetchRawGeniusLyricsAsync(title, artist, cancellationToken).ConfigureAwait(false);
+        if (isInst) return (null, true);
+        if (string.IsNullOrWhiteSpace(rawLyrics)) return (null, false);
+
+        var lines = LyricLine.ParseLrc(rawLyrics, durationSeconds);
+        return (lines.Count > 0 ? lines : null, false);
+    }
+
+    private async Task<(string? RawLyrics, bool IsInstrumental)> FetchRawGeniusLyricsAsync(
+        string title,
+        string? artist,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(artist)) return (null, false); // NEVER query Genius without an artist (prevents matching random popular songs)
@@ -518,30 +588,30 @@ public sealed partial class YandexMusicService
         string primaryArtist = GetPrimaryArtist(rawArtist);
 
         // Try primary artist + clean title
-        var (lines, isInst) = await TryGeniusSearchAndExtractAsync(cleanTitle, primaryArtist, cancellationToken).ConfigureAwait(false);
+        var (raw, isInst) = await TryGeniusSearchAndExtractRawAsync(cleanTitle, primaryArtist, cancellationToken).ConfigureAwait(false);
         if (isInst) return (null, true);
-        if (lines != null && lines.Count > 0) return (lines, false);
+        if (!string.IsNullOrWhiteSpace(raw)) return (raw, false);
 
         // Try primary artist + raw title if clean was different
         if (!string.Equals(cleanTitle, rawTitle, StringComparison.OrdinalIgnoreCase))
         {
-            (lines, isInst) = await TryGeniusSearchAndExtractAsync(rawTitle, primaryArtist, cancellationToken).ConfigureAwait(false);
+            (raw, isInst) = await TryGeniusSearchAndExtractRawAsync(rawTitle, primaryArtist, cancellationToken).ConfigureAwait(false);
             if (isInst) return (null, true);
-            if (lines != null && lines.Count > 0) return (lines, false);
+            if (!string.IsNullOrWhiteSpace(raw)) return (raw, false);
         }
 
         // Try full artist name + clean title if composite artist
         if (!string.IsNullOrWhiteSpace(primaryArtist) && !string.Equals(primaryArtist, rawArtist, StringComparison.OrdinalIgnoreCase))
         {
-            (lines, isInst) = await TryGeniusSearchAndExtractAsync(cleanTitle, rawArtist, cancellationToken).ConfigureAwait(false);
+            (raw, isInst) = await TryGeniusSearchAndExtractRawAsync(cleanTitle, rawArtist, cancellationToken).ConfigureAwait(false);
             if (isInst) return (null, true);
-            if (lines != null && lines.Count > 0) return (lines, false);
+            if (!string.IsNullOrWhiteSpace(raw)) return (raw, false);
         }
 
         return (null, false);
     }
 
-    private async Task<(List<LyricLine>? Lines, bool IsInstrumental)> TryGeniusSearchAndExtractAsync(
+    private async Task<(string? RawLyrics, bool IsInstrumental)> TryGeniusSearchAndExtractRawAsync(
         string trackName,
         string artistName,
         CancellationToken cancellationToken)
@@ -651,12 +721,169 @@ public sealed partial class YandexMusicService
                 return (null, true);
             }
 
-            var lines = LyricLine.ParseLrc(rawLyrics, 0);
-            return (lines.Count > 0 ? lines : null, false);
+            return (rawLyrics, false);
         }
         catch { }
 
         return (null, false);
+    }
+
+    public static List<GeniusSectionBlock> ParseGeniusSections(string rawLyrics)
+    {
+        var blocks = new List<GeniusSectionBlock>();
+        if (string.IsNullOrWhiteSpace(rawLyrics)) return blocks;
+
+        GeniusSectionBlock? current = null;
+        var lines = rawLyrics.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        foreach (var line in lines)
+        {
+            string trimmed = line.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed)) continue;
+
+            if (trimmed.StartsWith('[') && trimmed.EndsWith(']') && trimmed.Length > 2)
+            {
+                var (sec, singer) = LyricLine.ParseSectionHeaderContent(trimmed.Substring(1, trimmed.Length - 2));
+                if (!string.IsNullOrWhiteSpace(sec) || !string.IsNullOrWhiteSpace(singer))
+                {
+                    current = new GeniusSectionBlock(sec, singer, new List<string>());
+                    blocks.Add(current);
+                    continue;
+                }
+            }
+
+            if (current == null)
+            {
+                current = new GeniusSectionBlock(null, null, new List<string>());
+                blocks.Add(current);
+            }
+            current.Lines.Add(trimmed);
+        }
+
+        return blocks;
+    }
+
+    public static bool ApplyGeniusSectionsToSyncedLines(IList<LyricLine> syncedLines, IReadOnlyList<GeniusSectionBlock> blocks)
+    {
+        if (syncedLines == null || syncedLines.Count == 0 || blocks == null || blocks.Count == 0)
+            return false;
+
+        var flattened = new List<(string Norm, int BlockIndex, string? SectionLabel, string? SingerName)>();
+        for (int bIdx = 0; bIdx < blocks.Count; bIdx++)
+        {
+            var block = blocks[bIdx];
+            foreach (var l in block.Lines)
+            {
+                string norm = NormalizeLineForAlignment(l);
+                if (!string.IsNullOrWhiteSpace(norm))
+                {
+                    flattened.Add((norm, bIdx, block.SectionLabel, block.SingerName));
+                }
+            }
+        }
+
+        if (flattened.Count == 0) return false;
+
+        var assignments = new (int BlockIndex, string? SectionLabel, string? SingerName)?[syncedLines.Count];
+        int gCursor = 0;
+        int nonEmptySynced = 0;
+        int matchedCount = 0;
+
+        for (int i = 0; i < syncedLines.Count; i++)
+        {
+            string syncNorm = NormalizeLineForAlignment(syncedLines[i].Text);
+            if (string.IsNullOrWhiteSpace(syncNorm)) continue;
+            nonEmptySynced++;
+
+            int bestIdx = -1;
+            double bestSim = 0.0;
+            int windowEnd = Math.Min(flattened.Count, gCursor + 14);
+
+            for (int g = gCursor; g < windowEnd; g++)
+            {
+                double sim = ComputeLineSimilarity(syncNorm, flattened[g].Norm);
+                if (sim >= 0.65 && sim > bestSim)
+                {
+                    bestSim = sim;
+                    bestIdx = g;
+                    if (sim >= 0.95) break;
+                }
+            }
+
+            if (bestIdx >= 0)
+            {
+                var matched = flattened[bestIdx];
+                assignments[i] = (matched.BlockIndex, matched.SectionLabel, matched.SingerName);
+                gCursor = bestIdx + 1;
+                matchedCount++;
+            }
+        }
+
+        if (nonEmptySynced == 0 || matchedCount < 3 || (double)matchedCount / nonEmptySynced < 0.45)
+        {
+            return false;
+        }
+
+        bool anyApplied = false;
+        int lastBlockIdx = -1;
+        for (int i = 0; i < syncedLines.Count; i++)
+        {
+            if (assignments[i] is { } info && info.BlockIndex != lastBlockIdx)
+            {
+                lastBlockIdx = info.BlockIndex;
+                if (!string.IsNullOrWhiteSpace(info.SectionLabel) || !string.IsNullOrWhiteSpace(info.SingerName))
+                {
+                    syncedLines[i].SectionLabel = info.SectionLabel;
+                    syncedLines[i].SingerName = info.SingerName;
+                    anyApplied = true;
+                }
+            }
+        }
+
+        return anyApplied;
+    }
+
+    private static string NormalizeLineForAlignment(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        var sb = new StringBuilder(text.Length);
+        bool prevSpace = true;
+        foreach (char c in text.ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(c);
+                prevSpace = false;
+            }
+            else if (char.IsWhiteSpace(c) && !prevSpace)
+            {
+                sb.Append(' ');
+                prevSpace = true;
+            }
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static double ComputeLineSimilarity(string a, string b)
+    {
+        if (a == b) return 1.0;
+        if (a.Length == 0 || b.Length == 0) return 0.0;
+        if (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal))
+        {
+            return (double)Math.Min(a.Length, b.Length) / Math.Max(a.Length, b.Length);
+        }
+
+        var tokensA = a.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var tokensB = b.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokensA.Length == 0 || tokensB.Length == 0) return 0.0;
+
+        var setB = new HashSet<string>(tokensB, StringComparer.Ordinal);
+        int overlap = 0;
+        foreach (var t in tokensA)
+        {
+            if (setB.Contains(t)) overlap++;
+        }
+
+        return (2.0 * overlap) / (tokensA.Length + tokensB.Length);
     }
 
     private static List<string> ExtractGeniusLyricsContainers(string html)
@@ -727,6 +954,14 @@ public sealed partial class YandexMusicService
 
     private static async Task<string?> FetchViaCurlAsync(string url, CancellationToken cancellationToken)
     {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            (!uri.Host.Equals("genius.com", StringComparison.OrdinalIgnoreCase) &&
+             !uri.Host.EndsWith(".genius.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
         try
         {
             string systemRoot = Environment.GetFolderPath(Environment.SpecialFolder.System);
@@ -747,11 +982,13 @@ public sealed partial class YandexMusicService
             };
 
             psi.ArgumentList.Add("-s");
+            psi.ArgumentList.Add("-L");
             psi.ArgumentList.Add("-m");
-            psi.ArgumentList.Add("5");
+            psi.ArgumentList.Add("8");
             psi.ArgumentList.Add("-A");
             psi.ArgumentList.Add("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-            psi.ArgumentList.Add(url);
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add(uri.AbsoluteUri);
 
             using var process = new Process { StartInfo = psi };
             if (!process.Start())
@@ -759,15 +996,15 @@ public sealed partial class YandexMusicService
                 return null;
             }
 
-            var outputTask = process.StandardOutput.ReadToEndAsync();
-            var errorTask = process.StandardError.ReadToEndAsync();
+            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
             using var reg = cancellationToken.Register(() =>
             {
                 try { process.Kill(); } catch { }
             });
 
             await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);
-            string output = outputTask.Result;
+            string output = await outputTask.ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
 
             if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output))

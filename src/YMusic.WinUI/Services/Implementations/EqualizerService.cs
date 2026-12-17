@@ -14,6 +14,9 @@ public sealed class EqualizerService : IEqualizerService
     private bool _isUpdatingBands;
     private string _currentPresetName = "Flat";
     private readonly string _settingsFilePath;
+    private readonly object _saveLock = new();
+    private System.Threading.Timer? _saveTimer;
+    private static readonly JsonSerializerOptions SaveJsonOptions = new() { WriteIndented = true };
 
     public bool IsEnabled
     {
@@ -166,17 +169,38 @@ public sealed class EqualizerService : IEqualizerService
 
     private void SaveSettings()
     {
+        lock (_saveLock)
+        {
+            if (_saveTimer == null)
+            {
+                _saveTimer = new System.Threading.Timer(_ => FlushSaveSettings(), null, 300, Timeout.Infinite);
+            }
+            else
+            {
+                _saveTimer.Change(300, Timeout.Infinite);
+            }
+        }
+    }
+
+    private void FlushSaveSettings()
+    {
         try
         {
-            var data = new EqualizerSaveData
+            EqualizerSaveData data;
+            lock (_saveLock)
             {
-                IsEnabled = _isEnabled,
-                PresetName = _currentPresetName,
-                Gains = _bands.Select(b => b.Gain).ToList(),
-                CustomGains = _customGains.ToList()
-            };
-            string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_settingsFilePath, json);
+                data = new EqualizerSaveData
+                {
+                    IsEnabled = _isEnabled,
+                    PresetName = _currentPresetName,
+                    Gains = _bands.Select(b => double.IsFinite(b.Gain) ? Math.Clamp(b.Gain, -12.0, 12.0) : 0.0).ToList(),
+                    CustomGains = _customGains.Select(g => double.IsFinite(g) ? Math.Clamp(g, -12.0, 12.0) : 0.0).ToList()
+                };
+            }
+            string json = JsonSerializer.Serialize(data, SaveJsonOptions);
+            string tmpPath = _settingsFilePath + ".tmp";
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, _settingsFilePath, overwrite: true);
         }
         catch
         {
@@ -201,7 +225,8 @@ public sealed class EqualizerService : IEqualizerService
             {
                 for (int i = 0; i < _bands.Count; i++)
                 {
-                    _customGains[i] = data.CustomGains[i];
+                    double g = data.CustomGains[i];
+                    _customGains[i] = double.IsFinite(g) ? Math.Clamp(g, -12.0, 12.0) : 0.0;
                 }
             }
 
@@ -212,10 +237,12 @@ public sealed class EqualizerService : IEqualizerService
                 {
                     for (int i = 0; i < _bands.Count; i++)
                     {
-                        _bands[i].Gain = data.Gains[i];
+                        double raw = data.Gains[i];
+                        double safeGain = double.IsFinite(raw) ? Math.Clamp(raw, -12.0, 12.0) : 0.0;
+                        _bands[i].Gain = safeGain;
                         if (data.CustomGains == null)
                         {
-                            _customGains[i] = data.Gains[i];
+                            _customGains[i] = safeGain;
                         }
                     }
                 }

@@ -49,6 +49,7 @@ public interface IPinnedItemsService
     void MovePinnedItem(string key, int targetIndex);
     void MovePinnedItemUp(string key);
     void MovePinnedItemDown(string key);
+    void UpdatePinnedMetadata(string key, string? title, string? coverUrl);
 
     IReadOnlyList<PinnedItemRecord> GetPinnedItems();
     IReadOnlyList<string> GetPinnedKeys();

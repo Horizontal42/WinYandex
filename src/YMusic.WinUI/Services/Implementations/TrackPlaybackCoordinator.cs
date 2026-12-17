@@ -63,10 +63,7 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
 
     public void Sync(IEnumerable<Track>? collection = null)
     {
-        string? currentId = _audioPlayer.CurrentTrack?.Id;
-        bool isPlaying = _audioPlayer.IsPlaying;
-
-        void ApplyTo(IEnumerable<Track> tracks)
+        void ApplyTo(IEnumerable<Track> tracks, string? currentId, bool isPlaying)
         {
             foreach (var track in tracks.ToList())
             {
@@ -105,9 +102,12 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
 
         void Execute()
         {
+            string? currentId = _audioPlayer.CurrentTrack?.Id;
+            bool isPlaying = _audioPlayer.IsPlaying;
+
             if (collection != null)
             {
-                ApplyTo(collection);
+                ApplyTo(collection, currentId, isPlaying);
             }
             else
             {
@@ -124,7 +124,7 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
 
                 foreach (var col in active)
                 {
-                    ApplyTo(col);
+                    ApplyTo(col, currentId, isPlaying);
                 }
             }
         }
@@ -229,11 +229,11 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
 
     private void UpdatePlaybackOnly()
     {
-        string? currentId = _audioPlayer.CurrentTrack?.Id;
-        bool isPlaying = _audioPlayer.IsPlaying;
-
         void Execute()
         {
+            string? currentId = _audioPlayer.CurrentTrack?.Id;
+            bool isPlaying = _audioPlayer.IsPlaying;
+
             List<IEnumerable<Track>> active;
             lock (_lock)
             {

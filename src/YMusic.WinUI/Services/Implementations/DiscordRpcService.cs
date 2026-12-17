@@ -19,6 +19,8 @@ public sealed class DiscordRpcService : IDiscordRpcService
     private readonly IAudioPlayerService _audioPlayer;
     private readonly ISettingsService _settingsService;
     private readonly object _syncLock = new();
+    private static readonly object _logLock = new();
+    private const long MaxLogSizeBytes = 1024 * 1024;
 
     private DiscordRpcClient? _client;
     private bool _isInitialized;
@@ -72,9 +74,15 @@ public sealed class DiscordRpcService : IDiscordRpcService
     {
         lock (_syncLock)
         {
-            if (_client != null && _client.IsInitialized)
+            if (_disposed || (_client != null && _client.IsInitialized))
             {
                 return;
+            }
+
+            if (_client != null)
+            {
+                try { _client.Dispose(); } catch { }
+                _client = null;
             }
 
             try
@@ -88,7 +96,7 @@ public sealed class DiscordRpcService : IDiscordRpcService
                 _client.OnReady += (sender, msg) =>
                 {
                     Log($"Connected to Discord as {msg.User.Username} ({msg.User.ID})");
-                    if (_settingsService.DiscordRpcEnabled && _audioPlayer.CurrentTrack != null)
+                    if (!_disposed && _settingsService.DiscordRpcEnabled && _audioPlayer.CurrentTrack != null)
                     {
                         SchedulePresenceUpdate(100);
                     }
@@ -111,10 +119,17 @@ public sealed class DiscordRpcService : IDiscordRpcService
 
                 bool ok = _client.Initialize();
                 Log($"DiscordRpcClient.Initialize() returned {ok}");
+                if (!ok)
+                {
+                    try { _client.Dispose(); } catch { }
+                    _client = null;
+                }
             }
             catch (Exception ex)
             {
                 Log($"Failed to create Discord client: {ex.Message}");
+                try { _client?.Dispose(); } catch { }
+                _client = null;
             }
         }
     }
@@ -155,18 +170,26 @@ public sealed class DiscordRpcService : IDiscordRpcService
 
     private void OnPositionChanged(object? sender, TimeSpan position)
     {
-        if (!_settingsService.DiscordRpcEnabled || _audioPlayer.CurrentTrack == null || !_audioPlayer.IsPlaying)
+        if (_disposed || !_settingsService.DiscordRpcEnabled || _audioPlayer.CurrentTrack == null || !_audioPlayer.IsPlaying)
         {
             return;
         }
 
         DateTime now = DateTime.UtcNow;
-        TimeSpan expectedPosition = _lastReportedPosition + (now - _lastUpdateTimeUtc);
+        TimeSpan lastPos;
+        DateTime lastTime;
+        lock (_syncLock)
+        {
+            lastPos = _lastReportedPosition;
+            lastTime = _lastUpdateTimeUtc;
+        }
+
+        TimeSpan expectedPosition = lastPos + (now - lastTime);
         double driftSeconds = Math.Abs((position - expectedPosition).TotalSeconds);
 
         // Discord client interpolates progress between Start and End automatically.
         // We only push a refresh when the track seeks significantly (> 3s) or after 25s.
-        if (driftSeconds > 3.0 || (now - _lastUpdateTimeUtc).TotalSeconds >= 25.0)
+        if (driftSeconds > 3.0 || (now - lastTime).TotalSeconds >= 25.0)
         {
             SchedulePresenceUpdate(50);
         }
@@ -176,6 +199,8 @@ public sealed class DiscordRpcService : IDiscordRpcService
     {
         lock (_syncLock)
         {
+            if (_disposed) return;
+
             if (_debounceTimer == null)
             {
                 _debounceTimer = new System.Threading.Timer(_ =>
@@ -385,14 +410,24 @@ public sealed class DiscordRpcService : IDiscordRpcService
             text += "\u200B"; // zero-width space
         }
 
-        // Ensure maximum UTF-8 bytes without splitting characters
+        // Ensure maximum UTF-8 bytes without splitting surrogate pairs or text elements
         if (Encoding.UTF8.GetByteCount(text) > maxBytes)
         {
-            while (text.Length > 0 && Encoding.UTF8.GetByteCount(text + "…") > maxBytes)
+            var sb = new StringBuilder();
+            int ellipsisBytes = Encoding.UTF8.GetByteCount("…");
+            int currentBytes = 0;
+            foreach (var rune in text.EnumerateRunes())
             {
-                text = text[..^1];
+                int runeBytes = rune.Utf8SequenceLength;
+                if (currentBytes + runeBytes + ellipsisBytes > maxBytes)
+                {
+                    break;
+                }
+                sb.Append(rune.ToString());
+                currentBytes += runeBytes;
             }
-            text += "…";
+            sb.Append('…');
+            text = sb.ToString();
         }
 
         return text;
@@ -438,10 +473,21 @@ public sealed class DiscordRpcService : IDiscordRpcService
 
         try
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(appData, "YMusic");
-            Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "discord_rpc.log"), formatted + Environment.NewLine);
+            lock (_logLock)
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string dir = Path.Combine(appData, "YMusic");
+                Directory.CreateDirectory(dir);
+                string logPath = Path.Combine(dir, "discord_rpc.log");
+                if (File.Exists(logPath) && new FileInfo(logPath).Length > MaxLogSizeBytes)
+                {
+                    File.WriteAllText(logPath, formatted + Environment.NewLine);
+                }
+                else
+                {
+                    File.AppendAllText(logPath, formatted + Environment.NewLine);
+                }
+            }
         }
         catch { }
     }

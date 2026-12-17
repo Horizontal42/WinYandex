@@ -469,7 +469,10 @@ public sealed class CredentialStorageService : ICredentialStorageService
                         byte[] bytes = new byte[cred.CredentialBlobSize];
                         Marshal.Copy(cred.CredentialBlob, bytes, 0, (int)cred.CredentialBlobSize);
                         string token = System.Text.Encoding.Unicode.GetString(bytes);
-                        return (token, cred.UserName);
+                        string? uid = string.Equals(cred.UserName, "YMusicUser", StringComparison.Ordinal)
+                            ? null
+                            : cred.UserName;
+                        return (token, uid);
                     }
                 }
                 finally
@@ -495,42 +498,26 @@ public sealed class CredentialStorageService : ICredentialStorageService
     {
         try
         {
-            var searchDirs = new List<string>
+            string envPath = Path.Combine(AppContext.BaseDirectory, ".env");
+            if (File.Exists(envPath))
             {
-                AppContext.BaseDirectory,
-                Directory.GetCurrentDirectory()
-            };
-
-            string? cur = Directory.GetCurrentDirectory();
-            while (!string.IsNullOrEmpty(cur))
-            {
-                if (!searchDirs.Contains(cur)) searchDirs.Add(cur);
-                var p = Directory.GetParent(cur);
-                if (p == null) break;
-                cur = p.FullName;
-            }
-
-            foreach (var dir in searchDirs)
-            {
-                string envPath = Path.Combine(dir, ".env");
-                if (File.Exists(envPath))
+                var lines = File.ReadAllLines(envPath);
+                bool modified = false;
+                var cleanLines = new List<string>();
+                foreach (var line in lines)
                 {
-                    var lines = File.ReadAllLines(envPath);
-                    bool modified = false;
-                    var cleanLines = new List<string>();
-                    foreach (var line in lines)
+                    var trimmed = line.TrimStart();
+                    if (trimmed.StartsWith("YANDEX_TOKEN=", StringComparison.OrdinalIgnoreCase) ||
+                        trimmed.StartsWith("YANDEX_MUSIC_TOKEN=", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (line.TrimStart().StartsWith("YANDEX_TOKEN=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            modified = true;
-                            continue;
-                        }
-                        cleanLines.Add(line);
+                        modified = true;
+                        continue;
                     }
-                    if (modified)
-                    {
-                        File.WriteAllLines(envPath, cleanLines);
-                    }
+                    cleanLines.Add(line);
+                }
+                if (modified)
+                {
+                    File.WriteAllLines(envPath, cleanLines);
                 }
             }
         }

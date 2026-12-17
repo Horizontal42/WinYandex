@@ -54,6 +54,34 @@ public abstract partial class BaseViewModel : ObservableObject
         }
     }
 
+    public Task RunOnUiAsync(Action action)
+    {
+        var dq = App.MainDispatcherQueue ?? GetDispatcherQueue();
+        if (dq.HasThreadAccess)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!dq.TryEnqueue(() =>
+        {
+            try
+            {
+                action();
+                tcs.TrySetResult();
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetException(ex);
+            }
+        }))
+        {
+            tcs.TrySetResult();
+        }
+        return tcs.Task;
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
     private bool _isBusy;

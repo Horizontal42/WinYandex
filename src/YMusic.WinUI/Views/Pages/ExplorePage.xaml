@@ -13,14 +13,6 @@
     mc:Ignorable="d">
 
     <Grid>
-        <!-- Loading overlay -->
-        <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
-                      Width="44"
-                      Height="44"
-                      HorizontalAlignment="Center"
-                      VerticalAlignment="Center"
-                      Canvas.ZIndex="10" />
-
         <!-- Error InfoBar -->
         <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
                  Severity="Error"
@@ -260,6 +252,16 @@
                                    FontWeight="SemiBold" />
                     </StackPanel>
 
+                    <Grid ColumnSpacing="16" IsHitTestVisible="False"
+                          Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Height="150" CornerRadius="10" Background="{ThemeResource ControlFillColorSecondaryBrush}" />
+                        <Border Grid.Column="1" Height="150" CornerRadius="10" Background="{ThemeResource ControlFillColorSecondaryBrush}" />
+                        <Border Grid.Column="2" Height="150" CornerRadius="10" Background="{ThemeResource ControlFillColorSecondaryBrush}" />
+                        <Border Grid.Column="3" Height="150" CornerRadius="10" Background="{ThemeResource ControlFillColorSecondaryBrush}" />
+                    </Grid>
                     <ScrollViewer HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Disabled"
                                   HorizontalScrollMode="Enabled"

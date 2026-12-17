@@ -204,9 +204,10 @@ public sealed class SpotifyImportService : ISpotifyImportService
                     break;
                 }
 
-                int added = 0;
+                int pageCount = 0;
                 foreach (var item in items.EnumerateArray())
                 {
+                    pageCount++;
                     if (item.TryGetProperty("track", out var tr) && tr.ValueKind == JsonValueKind.Object)
                     {
                         string title = tr.TryGetProperty("name", out var name) ? (name.GetString() ?? "") : "";
@@ -226,13 +227,12 @@ public sealed class SpotifyImportService : ISpotifyImportService
                         if (!string.IsNullOrWhiteSpace(title))
                         {
                             tracks.Add(new SpotifyTrackItem(title.Trim(), string.Join(", ", artistsList), duration));
-                            added++;
                         }
                     }
                 }
 
-                if (added == 0) break;
-                offset += added;
+                if (pageCount == 0 || pageCount < limit) break;
+                offset += pageCount;
             }
             catch
             {
@@ -257,7 +257,7 @@ public sealed class SpotifyImportService : ISpotifyImportService
 
         for (int i = 0; i < total; i++)
         {
-            if (cancellationToken.IsCancellationRequested) break;
+            cancellationToken.ThrowIfCancellationRequested();
 
             var item = spotifyData.Tracks[i];
             string displayName = $"{item.Artists} - {item.Title}";

@@ -7,6 +7,10 @@ namespace YMusic.WinUI.Services.Interfaces;
 public interface IAudioPlayerService : IDisposable
 {
     Track? CurrentTrack { get; }
+    event EventHandler? AudioDiagnosticsChanged;
+    string GetAudioDiagnostics(bool english);
+    bool IsTrackLoading { get; }
+    event EventHandler? TrackLoadingChanged;
     bool IsPlaying { get; }
     TimeSpan Position { get; }
     TimeSpan Duration { get; }

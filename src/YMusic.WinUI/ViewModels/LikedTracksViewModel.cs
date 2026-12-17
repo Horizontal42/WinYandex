@@ -87,7 +87,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 {
                     try
                     {
-                        var fetched = await _musicService.GetTracksAsync(new[] { e.TrackId.Split(':')[0] }).ConfigureAwait(false);
+                        var fetched = await _musicService.GetTracksAsync(new[] { e.TrackId }).ConfigureAwait(false);
                         trackToAdd = fetched.FirstOrDefault();
                     }
                     catch
@@ -99,6 +99,8 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 {
                     RunOnUi(() =>
                     {
+                        if (!_musicService.IsTrackLiked(e.TrackId)) return;
+
                         var existing = _allTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackToAdd.Id));
                         if (existing != null)
                         {
@@ -294,6 +296,17 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
     private async Task UnlikeTrackAsync(Track? track)
     {
         if (track == null) return;
-        await _musicService.UnlikeTrackAsync(track.Id).ConfigureAwait(false);
+        await _musicService.UnlikeTrackAsync(track.LibraryTrackId).ConfigureAwait(false);
+    }
+
+    public void Reset()
+    {
+        RunOnUi(() =>
+        {
+            HasLoaded = false;
+            _allTracks.Clear();
+            FilteredTracks.Clear();
+            TotalTrackCount = 0;
+        });
     }
 }

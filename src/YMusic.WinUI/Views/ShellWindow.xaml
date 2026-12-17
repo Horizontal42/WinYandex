@@ -91,6 +91,14 @@
                         <FontIcon Glyph="&#xE721;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="NavItemWave"
+                                    Visibility="{x:Bind ViewModel.WaveNavVisibility, Mode=OneWay}"
+                                    Content="{x:Bind ViewModel.NavWaveText, Mode=OneWay}"
+                                    Tag="Wave">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8D6;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="NavItemLikes"
                                     Visibility="{x:Bind ViewModel.LikesNavVisibility, Mode=OneWay}"
                                     Content="{x:Bind ViewModel.NavLikesText, Mode=OneWay}"
@@ -234,7 +242,7 @@
                 BorderThickness="1"
                 Visibility="{x:Bind ViewModel.PlayerBar.ToastVisibility, Mode=OneWay}"
                 Canvas.ZIndex="99999"
-                IsHitTestVisible="False">
+                IsHitTestVisible="{x:Bind ViewModel.PlayerBar.CanUndoDislike, Mode=OneWay}">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Border Width="22" Height="22" CornerRadius="11" Background="{ThemeResource AccentFillColorDefaultBrush}">
                     <FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -244,6 +252,9 @@
                            FontWeight="SemiBold"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                            VerticalAlignment="Center" />
+                <HyperlinkButton Content="{x:Bind ViewModel.PlayerBar.UndoText, Mode=OneWay}"
+                                 Command="{x:Bind ViewModel.PlayerBar.UndoDislikeCommand}"
+                                 Visibility="{x:Bind ViewModel.PlayerBar.UndoVisibility, Mode=OneWay}" />
             </StackPanel>
         </Border>
     </Grid>

@@ -25,11 +25,16 @@ public sealed class UpdateService : IUpdateService
     {
         Timeout = TimeSpan.FromSeconds(30)
     };
+    private static readonly HttpClient DownloadHttpClient = new()
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
 
     static UpdateService()
     {
         HttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinYandex-App/1.0");
         HttpClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        DownloadHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinYandex-App/1.0");
     }
 
     public static string AppVersion
@@ -84,10 +89,8 @@ public sealed class UpdateService : IUpdateService
                 info.ReleaseName = nameProp.GetString() ?? tagName;
             }
 
-            if (root.TryGetProperty("body", out var bodyProp))
-            {
-                info.ReleaseNotes = bodyProp.GetString() ?? "";
-            }
+            string rawBody = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() ?? "" : "";
+            info.ReleaseNotes = rawBody;
 
             bool isGenericChangelog = string.IsNullOrWhiteSpace(info.ReleaseNotes) ||
                                      info.ReleaseNotes.Contains("Full Changelog", StringComparison.OrdinalIgnoreCase) ||
@@ -210,8 +213,11 @@ public sealed class UpdateService : IUpdateService
                         bestAsset = asset;
                     }
                     else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(name, "checksums.txt", StringComparison.OrdinalIgnoreCase) ||
-                             name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
+                             string.Equals(name, "checksums.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        checksumUrl = assetDownloadUrl;
+                    }
+                    else if (name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase) && checksumUrl == null)
                     {
                         checksumUrl = assetDownloadUrl;
                     }
@@ -228,10 +234,11 @@ public sealed class UpdateService : IUpdateService
                 info.ChecksumAssetUrl = checksumUrl;
             }
 
-            // Attempt to extract expected SHA-256 hash from release body if available
+            // Attempt to extract expected SHA-256 hash from original release body (or fallback to release notes)
             if (!string.IsNullOrWhiteSpace(info.AssetName))
             {
-                info.ExpectedSha256 = ExtractHashFromText(info.ReleaseNotes, info.AssetName);
+                info.ExpectedSha256 = ExtractHashFromText(rawBody, info.AssetName)
+                    ?? ExtractHashFromText(info.ReleaseNotes, info.AssetName);
             }
 
             info.IsUpdateAvailable = IsNewerVersion(cleanTag, currentVer);
@@ -267,30 +274,32 @@ public sealed class UpdateService : IUpdateService
         }
         catch { }
 
-        string rawName = update.AssetName ?? $"WinYandex-v{update.LatestVersion}-Setup.exe";
-        string fileName = Path.GetFileName(rawName);
+        string rawFileName = update.AssetName ?? $"WinYandex-v{update.LatestVersion}-Setup.exe";
+        string fileName = Path.GetFileName(rawFileName);
         if (string.IsNullOrWhiteSpace(fileName))
         {
-            fileName = $"WinYandex-v{update.LatestVersion}-Setup.exe";
-        }
-        string baseFull = Path.GetFullPath(updatesDir) + Path.DirectorySeparatorChar;
-        string filePath = Path.GetFullPath(Path.Combine(updatesDir, fileName));
-        if (!filePath.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase))
-        {
             throw new System.Security.SecurityException("Invalid update asset filename.");
+        }
+
+        string fullUpdatesDir = Path.GetFullPath(updatesDir);
+        if (!fullUpdatesDir.EndsWith(Path.DirectorySeparatorChar))
+        {
+            fullUpdatesDir += Path.DirectorySeparatorChar;
+        }
+        string filePath = Path.GetFullPath(Path.Combine(fullUpdatesDir, fileName));
+        if (!filePath.StartsWith(fullUpdatesDir, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new System.Security.SecurityException("Update file path escapes the updates directory.");
         }
 
         // 1. Try to obtain expected SHA-256 hash from release checksum asset
         if (string.IsNullOrWhiteSpace(update.ExpectedSha256) && !string.IsNullOrWhiteSpace(update.ChecksumAssetUrl))
         {
-            try
+            string checksums = await HttpClient.GetStringAsync(update.ChecksumAssetUrl, ct).ConfigureAwait(false);
+            update.ExpectedSha256 = FindHashInChecksums(checksums, fileName);
+            if (string.IsNullOrWhiteSpace(update.ExpectedSha256))
             {
-                string checksums = await HttpClient.GetStringAsync(update.ChecksumAssetUrl, ct).ConfigureAwait(false);
-                update.ExpectedSha256 = FindHashInChecksums(checksums, fileName);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[UpdateService] Failed to fetch checksum asset: {ex.Message}");
+                throw new System.Security.SecurityException($"SHA-256 checksum for '{fileName}' was not found in release checksums.");
             }
         }
 
@@ -310,8 +319,8 @@ public sealed class UpdateService : IUpdateService
             catch { }
         }
 
-        // 3. Download update payload
-        using var response = await HttpClient.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        // 3. Download update payload (use infinite timeout client for large installer binaries)
+        using var response = await DownloadHttpClient.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         long totalBytes = response.Content.Headers.ContentLength ?? update.FileSizeBytes;
@@ -398,13 +407,12 @@ public sealed class UpdateService : IUpdateService
             Debug.WriteLine($"[UpdateService] Digital signature verified successfully for '{fileName}'.");
         }
 
-        // Require at least one verified security mechanism: valid digital signature OR verified SHA-256 checksum
-        if (!isSha256Verified && !isSignatureVerified)
+        // Require verified SHA-256 checksum (do not allow arbitrary third-party Authenticode signatures to bypass SHA-256)
+        if (!isSha256Verified)
         {
             TryDeleteFile(filePath);
             throw new System.Security.SecurityException(
-                $"Update verification failed: The update package '{fileName}' has neither a verified SHA-256 checksum " +
-                $"nor a valid digital signature. Execution aborted to protect system integrity.");
+                $"Update verification failed: The update package '{fileName}' does not have a verified SHA-256 checksum. Execution aborted to protect system integrity.");
         }
     }
 
@@ -428,13 +436,12 @@ public sealed class UpdateService : IUpdateService
                         $"Cannot launch installer: Invalid or tampered digital signature ({sig.ErrorMessage}).");
                 }
 
-                // Run Inno Setup installer
+                // Run Inno Setup installer (CleanOldUpdates() removes old installers on next app launch)
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = installerFilePath,
                     UseShellExecute = true
                 });
-
                 // Spawn a detached delayed background command to delete the installer after installation
                 try
                 {
@@ -457,12 +464,13 @@ public sealed class UpdateService : IUpdateService
             else
             {
                 // Portable ZIP - reveal in explorer
-                Process.Start(new ProcessStartInfo
+                var explorerPsi = new ProcessStartInfo
                 {
                     FileName = "explorer.exe",
-                    Arguments = $"/select,\"{installerFilePath}\"",
                     UseShellExecute = true
-                });
+                };
+                explorerPsi.ArgumentList.Add($"/select,{installerFilePath}");
+                Process.Start(explorerPsi);
             }
 
             // Clean shutdown of current app to allow overwriting files
@@ -504,9 +512,9 @@ public sealed class UpdateService : IUpdateService
 
     private const uint WTD_CHOICE_FILE = 1;
     private const uint WTD_UI_NONE = 2;
-    private const uint WTD_REVOCATION_CHECK_NONE = 0x00000010;
+    private const uint WTD_REVOKE_WHOLECHAIN = 0x00000001;
     private const uint WTD_STATEACTION_IGNORE = 0;
-    private const uint WTD_CACHE_ONLY_URL_RETRIEVAL = 0x00001000;
+    private const uint WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT = 0x00000080;
 
     private const int ERROR_SUCCESS = 0;
     private const int TRUST_E_NOSIGNATURE = unchecked((int)0x800B0100);
@@ -570,13 +578,13 @@ public sealed class UpdateService : IUpdateService
                     pPolicyCallbackData = IntPtr.Zero,
                     pSIPClientData = IntPtr.Zero,
                     dwUIChoice = WTD_UI_NONE,
-                    fdwRevocationChecks = WTD_REVOCATION_CHECK_NONE,
+                    fdwRevocationChecks = WTD_REVOKE_WHOLECHAIN,
                     dwUnionChoice = WTD_CHOICE_FILE,
                     pFile = pFileInfo,
                     dwStateAction = WTD_STATEACTION_IGNORE,
                     hWVTStateData = IntPtr.Zero,
                     pwszURLReference = null,
-                    dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL,
+                    dwProvFlags = WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
                     dwUIContext = 0,
                     pSignatureSettings = IntPtr.Zero
                 };
@@ -603,11 +611,13 @@ public sealed class UpdateService : IUpdateService
                 }
                 finally
                 {
+                    Marshal.DestroyStructure<WINTRUST_DATA>(pTrustData);
                     Marshal.FreeHGlobal(pTrustData);
                 }
             }
             finally
             {
+                Marshal.DestroyStructure<WINTRUST_FILE_INFO>(pFileInfo);
                 Marshal.FreeHGlobal(pFileInfo);
             }
         }
@@ -625,7 +635,7 @@ public sealed class UpdateService : IUpdateService
         string? line;
         while ((line = reader.ReadLine()) != null)
         {
-            line = line.Trim();
+            line = line.Trim().TrimStart('\uFEFF');
             if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#')) continue;
 
             var match = Regex.Match(line, @"^([a-fA-F0-9]{64})\s+[*]?(.+)$");
@@ -653,8 +663,8 @@ public sealed class UpdateService : IUpdateService
         var match2 = Regex.Match(text, $@"(?i)([a-f0-9]{{64}})\s+[*]?{escapedName}");
         if (match2.Success) return match2.Groups[1].Value.ToLowerInvariant();
 
-        var match3 = Regex.Match(text, @"(?i)sha-?256\s*[:=]\s*([a-f0-9]{64})");
-        if (match3.Success) return match3.Groups[1].Value.ToLowerInvariant();
+        var allMatches = Regex.Matches(text, @"(?i)sha-?256\s*[:=]\s*([a-f0-9]{64})");
+        if (allMatches.Count == 1) return allMatches[0].Groups[1].Value.ToLowerInvariant();
 
         return null;
     }

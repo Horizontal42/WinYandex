@@ -14,10 +14,11 @@ using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI.Services.Implementations;
 
-public sealed class SloplessService : ISloplessService
+public sealed class SloplessService : ISloplessService, IDisposable
 {
     private const string ApiBaseUrl = "https://slopless.art/api";
     private const double AiScoreThreshold = 0.5;
+    private const int MaxCacheEntries = 500;
     private static readonly TimeSpan CacheTtlSuccess = TimeSpan.FromHours(1);
     private static readonly TimeSpan CacheTtlError = TimeSpan.FromSeconds(30);
 
@@ -96,42 +97,55 @@ public sealed class SloplessService : ISloplessService
             _cache.TryRemove(cacheKey, out _);
         }
 
-        // Deduplicate concurrent requests
-        if (_inFlight.TryGetValue(cacheKey, out var existingTask))
-        {
-            var res = await existingTask.ConfigureAwait(false);
-            return res as T;
-        }
-
-        var fetchTask = Task.Run<object?>(async () =>
+        // Deduplicate concurrent requests atomically; never tie shared fetch to a single caller's CancellationToken
+        var fetchTask = _inFlight.GetOrAdd(cacheKey, key => Task.Run<object?>(async () =>
         {
             try
             {
-                using var response = await _httpClient.GetAsync(url, ct).ConfigureAwait(false);
+                using var response = await _httpClient.GetAsync(url, CancellationToken.None).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    _cache[cacheKey] = new CacheEntry(null, DateTime.UtcNow.Add(CacheTtlError));
+                    SetCacheEntry(cacheKey, new CacheEntry(null, DateTime.UtcNow.Add(CacheTtlError)));
                     return null;
                 }
 
-                var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var json = await response.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
                 var data = JsonSerializer.Deserialize<T>(json);
-                _cache[cacheKey] = new CacheEntry(data, DateTime.UtcNow.Add(CacheTtlSuccess));
+                SetCacheEntry(cacheKey, new CacheEntry(data, DateTime.UtcNow.Add(CacheTtlSuccess)));
                 return (object?)data;
             }
             catch
             {
-                _cache[cacheKey] = new CacheEntry(null, DateTime.UtcNow.Add(CacheTtlError));
+                SetCacheEntry(cacheKey, new CacheEntry(null, DateTime.UtcNow.Add(CacheTtlError)));
                 return null;
             }
             finally
             {
                 _inFlight.TryRemove(cacheKey, out _);
             }
-        }, ct);
+        }));
 
-        _inFlight[cacheKey] = fetchTask;
-        return (await fetchTask.ConfigureAwait(false)) as T;
+        var res = await fetchTask.WaitAsync(ct).ConfigureAwait(false);
+        return res as T;
+    }
+
+    private void SetCacheEntry(string key, CacheEntry entry)
+    {
+        if (_cache.Count > MaxCacheEntries)
+        {
+            int toRemove = _cache.Count - (MaxCacheEntries / 2);
+            foreach (var k in _cache.Keys)
+            {
+                if (toRemove-- <= 0) break;
+                _cache.TryRemove(k, out _);
+            }
+        }
+        _cache[key] = entry;
+    }
+
+    public void Dispose()
+    {
+        _httpClient.Dispose();
     }
 
     public async Task<SloplessTrackResult> CheckTrackAsync(string trackId, IEnumerable<string>? artistIds = null, CancellationToken ct = default)
@@ -163,9 +177,9 @@ public sealed class SloplessService : ISloplessService
                 string artistKey = $"artist_{artistId}";
                 if (_cache.TryGetValue(artistKey, out var artistEntry) && now < artistEntry.Expiration)
                 {
-                    hadCachedArtist = true;
                     if (artistEntry.Data is ApiArtistDto artistDto && artistDto.AiTrackList != null)
                     {
+                        hadCachedArtist = true;
                         var found = artistDto.AiTrackList.FirstOrDefault(t => t.Id?.ToString() == cleanTrackId);
                         if (found != null && found.Score.HasValue)
                         {
@@ -361,9 +375,22 @@ public sealed class SloplessService : ISloplessService
 
         if (_settingsService.SloplessShowTrackLabels)
         {
-            track.IsAiTrack = isAi;
-            track.AiScore = trackResult.Percent;
-            track.AiTooltip = tooltip;
+            var dispatcher = App.MainDispatcherQueue;
+            if (dispatcher == null || dispatcher.HasThreadAccess)
+            {
+                track.IsAiTrack = isAi;
+                track.AiScore = trackResult.Percent;
+                track.AiTooltip = tooltip;
+            }
+            else
+            {
+                dispatcher.TryEnqueue(() =>
+                {
+                    track.IsAiTrack = isAi;
+                    track.AiScore = trackResult.Percent;
+                    track.AiTooltip = tooltip;
+                });
+            }
         }
 
         return evaluation;

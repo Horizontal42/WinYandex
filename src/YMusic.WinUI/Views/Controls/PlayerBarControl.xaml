@@ -67,7 +67,7 @@
                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center" />
-                        <Image Source="{x:Bind ViewModel.CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}"
+                        <Image ImageOpened="OnCoverOpened" Source="{x:Bind ViewModel.CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}"
                                Stretch="UniformToFill" />
 
                         <!-- Hover Overlay (Yandex Music style: dark tint + expand/lyrics chevron) -->
@@ -114,6 +114,11 @@
 
                     <!-- Badges (FCK & AI) -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE774;" FontSize="14" Margin="6,0,0,0"
+                                  Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                  AutomationProperties.Name="{x:Bind ViewModel.ConnectionText, Mode=OneWay}"
+                                  ToolTipService.ToolTip="{x:Bind ViewModel.ConnectionText, Mode=OneWay}"
+                                  Visibility="{x:Bind ViewModel.HasConnectionError, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                         <!-- Replaced by FckCensor Badge -->
                         <Border Margin="6,0,0,0"
                                 Visibility="{x:Bind ViewModel.IsCurrentTrackReplaced, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -368,10 +373,14 @@
                         CornerRadius="22"
                         Style="{ThemeResource AccentButtonStyle}"
                         helpers:CursorHelper.UseHandCursor="True"
+                        AutomationProperties.Name="{x:Bind ViewModel.PlayPauseTooltip, Mode=OneWay}"
                         ToolTipService.ToolTip="{x:Bind ViewModel.PlayPauseTooltip, Mode=OneWay}">
-                    <FontIcon Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}"
-                              FontSize="18"
-                              Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                    <Grid>
+                        <FontIcon Visibility="{x:Bind ViewModel.PlayIconVisibility, Mode=OneWay}" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}"
+                                  FontSize="18"
+                                  Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                        <ProgressRing Width="18" Height="18" IsActive="{x:Bind ViewModel.IsTrackLoading, Mode=OneWay}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                    </Grid>
                 </Button>
 
                 <!-- Next -->

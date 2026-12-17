@@ -739,42 +739,20 @@ public sealed partial class WaveViewModel : BaseViewModel
     [RelayCommand]
     public async Task ToggleLikeAsync()
     {
-        if (_audioPlayer.CurrentTrack == null)
+        var track = _audioPlayer.CurrentTrack;
+        if (track == null) return;
+
+        if (IsCurrentTrackLiked)
         {
+            await _musicService.UnlikeTrackAsync(track.LibraryTrackId);
             return;
         }
 
-        string trackId = _audioPlayer.CurrentTrack.Id;
-        bool currentlyLiked = IsCurrentTrackLiked;
-        IsCurrentTrackLiked = !currentlyLiked;
-
-        try
+        bool saved = await _musicService.LikeTrackAsync(track.LibraryTrackId);
+        if (saved && _isWaveActive && _audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave &&
+            ReferenceEquals(track, _audioPlayer.CurrentTrack))
         {
-            if (!currentlyLiked)
-            {
-                if (_isWaveActive && _audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave)
-                {
-                    SendWaveFeedback("like", _audioPlayer.CurrentTrack);
-                }
-
-                bool ok = await _musicService.LikeTrackAsync(trackId).ConfigureAwait(false);
-                if (!ok)
-                {
-                    RunOnUi(() => IsCurrentTrackLiked = false);
-                }
-            }
-            else
-            {
-                bool ok = await _musicService.UnlikeTrackAsync(trackId).ConfigureAwait(false);
-                if (!ok)
-                {
-                    RunOnUi(() => IsCurrentTrackLiked = true);
-                }
-            }
-        }
-        catch
-        {
-            RunOnUi(() => IsCurrentTrackLiked = currentlyLiked);
+            SendWaveFeedback("like", track);
         }
     }
 
@@ -838,12 +816,9 @@ public sealed partial class WaveViewModel : BaseViewModel
             return;
         }
 
-        var track = _audioPlayer.CurrentTrack;
-        NotifyTrackDisliked(track);
-
-        _ = _musicService.DislikeTrackAsync(track.Id);
-
-        await _audioPlayer.NextAsync().ConfigureAwait(false);
+        var player = App.GetService<PlayerBarViewModel>();
+        if (ReferenceEquals(player.CurrentTrack, _audioPlayer.CurrentTrack) && player.DislikeAndSkipCommand.CanExecute(null))
+            await player.DislikeAndSkipCommand.ExecuteAsync(null);
     }
 
     private void OnAudioPlayerTrackEnded(object? sender, (Track Track, double PlayedSeconds, bool WasSkipped) e)

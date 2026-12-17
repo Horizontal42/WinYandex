@@ -14,6 +14,7 @@ public sealed class LyricsOffsetService : ILyricsOffsetService
 {
     private readonly string _filePath;
     private readonly object _lock = new();
+    private readonly object _saveFileLock = new();
     private readonly ConcurrentDictionary<string, double> _userOffsets = new(StringComparer.OrdinalIgnoreCase);
 
     public event EventHandler<string>? OffsetChanged;

@@ -91,15 +91,21 @@ public static class Program
                     }
                 }
                 catch { }
+                finally { proc.Dispose(); }
             }
 
             existingProcesses = Process.GetProcessesByName(currentProcess.ProcessName)
                 .Where(p => p.Id != currentProcess.Id)
                 .ToList();
+            int remainingCount = existingProcesses.Count;
+            foreach (var proc in existingProcesses)
+            {
+                proc.Dispose();
+            }
 
             // If no other process of this app is running, any existing AppInstance registration is stale.
             // Reset and become the main instance immediately without attempting a false redirect.
-            if (existingProcesses.Count == 0)
+            if (remainingCount == 0)
             {
                 try
                 {

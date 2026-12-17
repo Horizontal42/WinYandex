@@ -4,8 +4,8 @@ namespace YMusic.WinUI.Services;
 
 public static class EnvironmentConfig
 {
-    private static readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object _lock = new();
+    private static readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
     private static volatile bool _isLoaded;
 
     public static string YandexClientId => Get("YANDEX_CLIENT_ID", "23cabbbdc6cd418abb4b39c32c41195d");
@@ -33,6 +33,7 @@ public static class EnvironmentConfig
 
     public static void Remove(string key)
     {
+        if (string.IsNullOrWhiteSpace(key)) return;
         lock (_lock)
         {
             _values.Remove(key);
@@ -42,11 +43,6 @@ public static class EnvironmentConfig
 
     public static void EnsureLoaded()
     {
-        if (_isLoaded)
-        {
-            return;
-        }
-
         lock (_lock)
         {
             if (_isLoaded)
@@ -54,62 +50,62 @@ public static class EnvironmentConfig
                 return;
             }
 
-        var searchDirectories = new List<string>
-        {
-            AppContext.BaseDirectory,
-            Directory.GetCurrentDirectory()
-        };
-
-        try
-        {
-            string? current = Directory.GetCurrentDirectory();
-            while (!string.IsNullOrEmpty(current))
+            var searchDirectories = new List<string>
             {
-                if (!searchDirectories.Contains(current))
-                {
-                    searchDirectories.Add(current);
-                }
-                var parent = Directory.GetParent(current);
-                if (parent == null) break;
-                current = parent.FullName;
-            }
-        }
-        catch
-        {
-            // Ignore filesystem walk errors
-        }
+                AppContext.BaseDirectory,
+                Directory.GetCurrentDirectory()
+            };
 
-        try
-        {
-            var installedLocation = Windows.ApplicationModel.Package.Current?.InstalledLocation?.Path;
-            if (!string.IsNullOrWhiteSpace(installedLocation) && !searchDirectories.Contains(installedLocation))
-            {
-                searchDirectories.Add(installedLocation);
-            }
-        }
-        catch
-        {
-            // Packaged identity might not be present in unpackaged mode
-        }
-
-        foreach (var dir in searchDirectories)
-        {
             try
             {
-                string envPath = Path.Combine(dir, ".env");
-                if (File.Exists(envPath))
+                string? current = Directory.GetCurrentDirectory();
+                while (!string.IsNullOrEmpty(current))
                 {
-                    LoadFromFile(envPath);
-                    break;
+                    if (!searchDirectories.Contains(current))
+                    {
+                        searchDirectories.Add(current);
+                    }
+                    var parent = Directory.GetParent(current);
+                    if (parent == null) break;
+                    current = parent.FullName;
                 }
             }
             catch
             {
-                // Continue searching
+                // Ignore filesystem walk errors
             }
-        }
 
-        _isLoaded = true;
+            try
+            {
+                var installedLocation = Windows.ApplicationModel.Package.Current?.InstalledLocation?.Path;
+                if (!string.IsNullOrWhiteSpace(installedLocation) && !searchDirectories.Contains(installedLocation))
+                {
+                    searchDirectories.Add(installedLocation);
+                }
+            }
+            catch
+            {
+                // Packaged identity might not be present in unpackaged mode
+            }
+
+            foreach (var dir in searchDirectories)
+            {
+                try
+                {
+                    string envPath = Path.Combine(dir, ".env");
+                    if (File.Exists(envPath))
+                    {
+                        LoadFromFile(envPath);
+                        break;
+                    }
+                }
+                catch
+                {
+                    // Continue searching
+                }
+            }
+
+            _isLoaded = true;
         }
     }
 

@@ -11,6 +11,17 @@ public sealed partial class PlayerBarControl : UserControl
 {
     public PlayerBarViewModel ViewModel { get; }
 
+    private void OnCoverOpened(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Image image || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(image);
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0f, 0f);
+        fade.InsertKeyFrame(1f, 1f);
+        fade.Duration = System.TimeSpan.FromMilliseconds(220);
+        visual.StartAnimation("Opacity", fade);
+    }
+
     public PlayerBarControl()
     {
         ViewModel = App.GetService<PlayerBarViewModel>();

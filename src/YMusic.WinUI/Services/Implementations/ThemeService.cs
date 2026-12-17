@@ -20,6 +20,8 @@ public sealed class ThemeService : IThemeService
 {
     private readonly ISettingsService _settingsService;
     private readonly ICustomThemeService _customThemeService;
+    private readonly HashSet<string> _appliedOverrideKeys = new(StringComparer.Ordinal);
+    private readonly object _overrideKeysLock = new();
 
     public event EventHandler? ThemeChanged;
 
@@ -256,6 +258,7 @@ public sealed class ThemeService : IThemeService
                 }
 
                 var res = Application.Current.Resources;
+                ClearCustomOverrides(res);
                 RegisterBrushesInDictionary(res);
                 if (custom.Overrides != null) ApplyBrushOverrides(res, custom.Overrides);
 
@@ -263,6 +266,7 @@ public sealed class ThemeService : IThemeService
                 {
                     if (res.ThemeDictionaries.TryGetValue(themeName, out var dObj) && dObj is ResourceDictionary td)
                     {
+                        ClearCustomOverrides(td);
                         RegisterBrushesInDictionary(td);
                         if (custom.Overrides != null) ApplyBrushOverrides(td, custom.Overrides);
                     }
@@ -273,6 +277,7 @@ public sealed class ThemeService : IThemeService
                     shell.DispatcherQueue.TryEnqueue(() =>
                     {
                         shell.WindowRootGrid.RequestedTheme = elemTheme;
+                        ClearCustomOverrides(shell.WindowRootGrid.Resources);
                         RegisterBrushesInDictionary(shell.WindowRootGrid.Resources);
                         if (custom.Overrides != null) ApplyBrushOverrides(shell.WindowRootGrid.Resources, custom.Overrides);
 
@@ -315,15 +320,19 @@ public sealed class ThemeService : IThemeService
             _layerFillColorDefaultBrush.Color = standardCardCol;
 
             var standardRes = Application.Current.Resources;
+            ClearCustomOverrides(standardRes);
             RegisterBrushesInDictionary(standardRes);
 
             foreach (string themeName in new[] { "Dark", "Light", "Default" })
             {
                 if (standardRes.ThemeDictionaries.TryGetValue(themeName, out var dObj) && dObj is ResourceDictionary td)
                 {
+                    ClearCustomOverrides(td);
                     RegisterBrushesInDictionary(td);
                 }
             }
+
+            ApplyAccentColorInternal(CurrentAccentHex, saveSetting: false);
 
             if (App.MainWindow is ShellWindow standardShell)
             {
@@ -331,6 +340,7 @@ public sealed class ThemeService : IThemeService
                 {
                     standardShell.SetCustomBackground(null, 0, null);
                     standardShell.WindowRootGrid.RequestedTheme = standardElemTheme;
+                    ClearCustomOverrides(standardShell.WindowRootGrid.Resources);
                     RegisterBrushesInDictionary(standardShell.WindowRootGrid.Resources);
                     UpdateBackdropAndWindowBackground(standardShell, themePreset);
                 });
@@ -342,13 +352,31 @@ public sealed class ThemeService : IThemeService
         }
     }
 
-    private static void ApplyBrushOverrides(ResourceDictionary dict, Dictionary<string, string> overrides)
+    private void ClearCustomOverrides(ResourceDictionary dict)
+    {
+        List<string> keys;
+        lock (_overrideKeysLock)
+        {
+            if (_appliedOverrideKeys.Count == 0) return;
+            keys = _appliedOverrideKeys.ToList();
+        }
+        foreach (var key in keys)
+        {
+            dict.Remove(key);
+        }
+    }
+
+    private void ApplyBrushOverrides(ResourceDictionary dict, Dictionary<string, string> overrides)
     {
         foreach (var (key, hex) in overrides)
         {
             try
             {
                 dict[key] = new SolidColorBrush(ParseHex(hex));
+                lock (_overrideKeysLock)
+                {
+                    _appliedOverrideKeys.Add(key);
+                }
             }
             catch { }
         }
@@ -360,8 +388,17 @@ public sealed class ThemeService : IThemeService
         {
             _settingsService.BackdropKind = backdropKey;
 
-            var themePreset = AvailableThemes.FirstOrDefault(t => t.Key.Equals(CurrentTheme, StringComparison.OrdinalIgnoreCase))
-                ?? AvailableThemes[0];
+            ThemePreset themePreset;
+            var custom = _customThemeService.GetThemeById(CurrentTheme);
+            if (custom != null)
+            {
+                themePreset = new ThemePreset(custom.Name, custom.Name, custom.Id, custom.BackgroundColor, custom.CardColor, custom.SecondaryCardColor);
+            }
+            else
+            {
+                themePreset = AvailableThemes.FirstOrDefault(t => t.Key.Equals(CurrentTheme, StringComparison.OrdinalIgnoreCase))
+                    ?? AvailableThemes[0];
+            }
 
             if (App.MainWindow is ShellWindow shell)
             {

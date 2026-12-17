@@ -37,4 +37,19 @@ bool malformedRejected = false;
 try { StreamFileInfo.Parse("{"); }
 catch (JsonException) { malformedRejected = true; }
 Check(malformedRejected, "Malformed JSON");
+Check(AudioGain.Normalize(null, null) == 1, "Missing loudness");
+Check(AudioGain.Normalize(double.NaN, 0) == 1, "Invalid loudness");
+Check(AudioGain.Normalize(-30, null) == 1, "No boost with missing peak");
+Check(AudioGain.Normalize(-30, double.NaN) == 1, "No boost with invalid peak");
+Check(AudioGain.Normalize(-30, -30) == 2.5, "Maximum boost");
+Check(Math.Abs(AudioGain.Normalize(-30, -3) - Math.Pow(10, 3.0 / 20)) < 1e-8, "True peak ceiling");
+Check(AudioGain.Normalize(-8, null) < 0.51, "Attenuate loud tracks");
+Check(AudioGain.Crossfade(0) == (1, 0) && AudioGain.Crossfade(1) == (0, 1), "Fade endpoints");
+Check(Enumerable.Range(0, 101).All(i =>
+{
+    var (left, right) = AudioGain.Crossfade(i / 100.0);
+    return left >= 0 && right >= 0 && Math.Abs(left + right - 1) < 1e-9;
+}), "No correlated peak boost during overlap");
+Check(new StreamAudioQuality { IsReplacement = true, IsLocalFile = true }.BadgeText == "FILE", "Local replacement badge");
+Check(new StreamAudioQuality { IsReplacement = true }.BadgeText == "WEB", "Network replacement badge");
 Console.WriteLine($"Passed {checks} checks.");

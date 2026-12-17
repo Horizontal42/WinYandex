@@ -77,8 +77,42 @@ public sealed class LrclibResponse
 
 public sealed partial class LyricLine : ObservableObject
 {
+    private static readonly Regex LrcTimestampRegex = new(@"\[(\d{1,3}):(\d{2})(?:[\.,](\d{1,3}))?\]", RegexOptions.Compiled);
+    private static readonly Regex LrcOffsetRegex = new(@"\[offset:\s*([+-]?\d+)\s*\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex LrcMetadataTagRegex = new(@"^\[(ar|ti|al|by|offset|re|ve|length|id|tool|au):.*\]$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SectionBracketRegex = new(@"^\[([^\[\]]+)\]$", RegexOptions.Compiled);
+
     public TimeSpan Timestamp { get; set; }
     public string Text { get; set; } = string.Empty;
+    public bool IsSectionHeader { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSectionBadge))]
+    [NotifyPropertyChangedFor(nameof(SectionBadgeText))]
+    private string? _sectionLabel;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSinger))]
+    [NotifyPropertyChangedFor(nameof(HasSectionBadge))]
+    [NotifyPropertyChangedFor(nameof(SectionBadgeText))]
+    private string? _singerName;
+
+    public bool HasSinger => !string.IsNullOrWhiteSpace(SingerName);
+    public bool HasSectionBadge => !string.IsNullOrWhiteSpace(SectionLabel) || !string.IsNullOrWhiteSpace(SingerName);
+
+    public string SectionBadgeText
+    {
+        get
+        {
+            if (HasSinger && !string.IsNullOrWhiteSpace(SectionLabel))
+                return $"{SingerName} · {SectionLabel}";
+            if (HasSinger)
+                return SingerName!;
+            if (!string.IsNullOrWhiteSpace(SectionLabel))
+                return SectionLabel!;
+            return string.Empty;
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FormattedTimestamp))]
@@ -122,9 +156,7 @@ public sealed partial class LyricLine : ObservableObject
         }
 
         // Standard LRC timestamp regex: [mm:ss.xx] or [mm:ss] or [mm:ss.xxx] (accepts both . and , as decimal separator)
-        var tagRegex = new Regex(@"\[(\d{1,3}):(\d{2})(?:[\.,](\d{1,3}))?\]", RegexOptions.Compiled);
-
-        bool hasAnyTimestampTags = tagRegex.IsMatch(rawLrc);
+        bool hasAnyTimestampTags = LrcTimestampRegex.IsMatch(rawLrc);
 
         if (!hasAnyTimestampTags)
         {
@@ -136,9 +168,27 @@ public sealed partial class LyricLine : ObservableObject
                 string trimmed = line.Trim();
                 if (string.IsNullOrWhiteSpace(trimmed)) continue;
 
-                // Ignore metadata tags like [ar:...], [ti:...] even in plain text
-                if (trimmed.StartsWith("[") && trimmed.EndsWith("]") && trimmed.Contains(":"))
+                // Ignore true LRC metadata tags like [ar:...], [ti:...], but preserve Genius section/singer headers like [Verse 1: Artist]
+                if (LrcMetadataTagRegex.IsMatch(trimmed))
                 {
+                    continue;
+                }
+
+                var secMatch = SectionBracketRegex.Match(trimmed);
+                if (secMatch.Success)
+                {
+                    var (sectionLabel, singerName) = ParseSectionHeaderContent(secMatch.Groups[1].Value);
+                    if (!string.IsNullOrWhiteSpace(sectionLabel) || !string.IsNullOrWhiteSpace(singerName))
+                    {
+                        result.Add(new LyricLine
+                        {
+                            Timestamp = TimeSpan.FromSeconds(-1),
+                            Text = trimmed,
+                            IsSectionHeader = true,
+                            SectionLabel = sectionLabel,
+                            SingerName = singerName
+                        });
+                    }
                     continue;
                 }
 
@@ -154,7 +204,7 @@ public sealed partial class LyricLine : ObservableObject
         // Check for LRC global offset tag: [offset:+/-ms]
         // In LRC spec: positive offset = delay (add ms), negative offset = advance (subtract ms)
         int offsetMs = 0;
-        var offsetMatch = Regex.Match(rawLrc, @"\[offset:\s*([+-]?\d+)\s*\]", RegexOptions.IgnoreCase);
+        var offsetMatch = LrcOffsetRegex.Match(rawLrc);
         if (offsetMatch.Success && int.TryParse(offsetMatch.Groups[1].Value, out int parsedOffset))
         {
             offsetMs = parsedOffset;
@@ -163,7 +213,7 @@ public sealed partial class LyricLine : ObservableObject
         var lines = rawLrc.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         foreach (var line in lines)
         {
-            var matches = tagRegex.Matches(line);
+            var matches = LrcTimestampRegex.Matches(line);
             if (matches.Count == 0)
             {
                 // In a synchronized LRC, ignore non-timestamp lines (such as metadata [ar:...] or blank comments)
@@ -171,7 +221,7 @@ public sealed partial class LyricLine : ObservableObject
             }
 
             // Extract the actual lyric text by stripping all timestamps
-            var text = tagRegex.Replace(line, string.Empty).Trim();
+            var text = LrcTimestampRegex.Replace(line, string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(text))
             {
                 continue;
@@ -214,5 +264,26 @@ public sealed partial class LyricLine : ObservableObject
         }
 
         return result;
+    }
+
+    public static (string? SectionLabel, string? SingerName) ParseSectionHeaderContent(string rawContent)
+    {
+        if (string.IsNullOrWhiteSpace(rawContent)) return (null, null);
+
+        string trimmed = rawContent.Trim().Trim('[', ']').Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)) return (null, null);
+
+        int colonIdx = trimmed.IndexOf(':');
+        if (colonIdx > 0 && colonIdx < trimmed.Length - 1)
+        {
+            string section = trimmed.Substring(0, colonIdx).Trim();
+            string singer = trimmed.Substring(colonIdx + 1).Trim();
+            return (
+                string.IsNullOrWhiteSpace(section) ? null : section,
+                string.IsNullOrWhiteSpace(singer) ? null : singer
+            );
+        }
+
+        return (trimmed, null);
     }
 }
