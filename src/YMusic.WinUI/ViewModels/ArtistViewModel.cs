@@ -76,6 +76,51 @@ public sealed partial class ArtistViewModel : BaseViewModel
     [ObservableProperty]
     private int _albumsCount;
 
+    private const int PopularTracksPageSize = 50;
+    private int _popularTracksPage;
+    private int _popularTracksTotal;
+    private bool _hasMorePopularTracks;
+    private bool _isLoadingMorePopularTracks;
+
+    public bool HasMorePopularTracks
+    {
+        get => _hasMorePopularTracks;
+        private set
+        {
+            if (SetProperty(ref _hasMorePopularTracks, value))
+            {
+                OnPropertyChanged(nameof(LoadMorePopularTracksText));
+            }
+        }
+    }
+
+    public bool IsLoadingMorePopularTracks
+    {
+        get => _isLoadingMorePopularTracks;
+        private set
+        {
+            if (SetProperty(ref _isLoadingMorePopularTracks, value))
+            {
+                OnPropertyChanged(nameof(LoadMorePopularTracksText));
+            }
+        }
+    }
+
+    public string LoadMorePopularTracksText
+    {
+        get
+        {
+            bool isEn = Loc?.CurrentLanguage == "en";
+            if (IsLoadingMorePopularTracks)
+            {
+                return isEn ? "Loading..." : "Загрузка...";
+            }
+            return _popularTracksTotal > 0
+                ? (isEn ? $"Show more ({PopularTracks.Count} of {_popularTracksTotal})" : $"Показать ещё ({PopularTracks.Count} из {_popularTracksTotal})")
+                : (isEn ? "Show more" : "Показать ещё");
+        }
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmptyState))]
     private bool _hasPopularTracks;
@@ -219,6 +264,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
         OnPropertyChanged(nameof(CollectionExpandText));
         OnPropertyChanged(nameof(LikeArtistTooltip));
         OnPropertyChanged(nameof(PopularTracksTitle));
+        OnPropertyChanged(nameof(LoadMorePopularTracksText));
         OnPropertyChanged(nameof(DiscographyTitle));
         OnPropertyChanged(nameof(AllReleasesFilterText));
         OnPropertyChanged(nameof(AlbumsFilterText));
@@ -324,6 +370,10 @@ public sealed partial class ArtistViewModel : BaseViewModel
             DescriptionText = artist.Description?.Text ?? string.Empty;
             HasDescription = !string.IsNullOrWhiteSpace(DescriptionText);
             PopularTracks.Clear();
+            _popularTracksPage = 0;
+            _popularTracksTotal = 0;
+            HasMorePopularTracks = false;
+            IsLoadingMorePopularTracks = false;
             CollectionTracks.Clear();
             WaveTracks.Clear();
             DisplayCollectionTracks.Clear();
@@ -354,6 +404,10 @@ public sealed partial class ArtistViewModel : BaseViewModel
             }
             IsLiked = _musicService.IsArtistLiked(artistId);
             PopularTracks.Clear();
+            _popularTracksPage = 0;
+            _popularTracksTotal = 0;
+            HasMorePopularTracks = false;
+            IsLoadingMorePopularTracks = false;
             CollectionTracks.Clear();
             WaveTracks.Clear();
             DisplayCollectionTracks.Clear();
@@ -383,14 +437,16 @@ public sealed partial class ArtistViewModel : BaseViewModel
             await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
             await _musicService.EnsureLikedArtistsLoadedAsync().ConfigureAwait(false);
 
-            // Fetch artist brief-info, full direct discography, and compilations in parallel
+            // Fetch artist brief-info, full popular tracks page 0, direct discography, and compilations in parallel
             var briefInfoTask = _musicService.GetArtistBriefInfoAsync(artistId);
+            var artistTracksTask = _musicService.GetArtistTracksAsync(artistId, page: 0, pageSize: PopularTracksPageSize);
             var directAlbumsTask = _musicService.GetArtistDirectAlbumsAsync(artistId);
             var alsoAlbumsTask = _musicService.GetArtistAlsoAlbumsAsync(artistId);
 
-            await Task.WhenAll(briefInfoTask, directAlbumsTask, alsoAlbumsTask).ConfigureAwait(false);
+            await Task.WhenAll(briefInfoTask, artistTracksTask, directAlbumsTask, alsoAlbumsTask).ConfigureAwait(false);
 
             var briefInfo = await briefInfoTask;
+            var artistTracksResponse = await artistTracksTask;
             var directAlbums = await directAlbumsTask;
             var alsoAlbums = await alsoAlbumsTask;
 
@@ -472,29 +528,54 @@ public sealed partial class ArtistViewModel : BaseViewModel
                     FormattedListeners = string.Empty;
                 }
 
+                var seenTrackIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (briefInfo?.PopularTracks != null)
                 {
                     foreach (var track in briefInfo.PopularTracks)
                     {
-                        PopularTracks.Add(track);
-                    }
-
-                    // Apply FckCensor artist insertions (banned/re-uploaded tracks)
-                    if (insertions != null && insertedTracks != null && insertedTracks.Count > 0)
-                    {
-                        var trackMap = insertedTracks.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
-                        foreach (var ins in insertions.Tracks)
+                        if (seenTrackIds.Add(track.Id))
                         {
-                            if (trackMap.TryGetValue(ins.ReleaseId, out var trackToInsert) && !PopularTracks.Any(t => t.Id == trackToInsert.Id))
-                            {
-                                int idx = ins.Index >= 0
-                                    ? Math.Clamp(ins.Index, 0, PopularTracks.Count)
-                                    : Math.Clamp(PopularTracks.Count + 1 + ins.Index, 0, PopularTracks.Count);
-                                PopularTracks.Insert(idx, trackToInsert);
-                            }
+                            PopularTracks.Add(track);
                         }
                     }
+                }
 
+                if (artistTracksResponse?.Tracks != null)
+                {
+                    foreach (var track in artistTracksResponse.Tracks)
+                    {
+                        if (seenTrackIds.Add(track.Id))
+                        {
+                            PopularTracks.Add(track);
+                        }
+                    }
+                }
+
+                _popularTracksPage = 0;
+                _popularTracksTotal = artistTracksResponse?.Pager?.Total ?? 0;
+                HasMorePopularTracks = artistTracksResponse?.Tracks != null &&
+                                       artistTracksResponse.Tracks.Count >= PopularTracksPageSize &&
+                                       PopularTracks.Count < _popularTracksTotal;
+                OnPropertyChanged(nameof(LoadMorePopularTracksText));
+
+                // Apply FckCensor artist insertions (banned/re-uploaded tracks)
+                if (insertions != null && insertedTracks != null && insertedTracks.Count > 0)
+                {
+                    var trackMap = insertedTracks.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
+                    foreach (var ins in insertions.Tracks)
+                    {
+                        if (trackMap.TryGetValue(ins.ReleaseId, out var trackToInsert) && !PopularTracks.Any(t => t.Id == trackToInsert.Id))
+                        {
+                            int idx = ins.Index >= 0
+                                ? Math.Clamp(ins.Index, 0, PopularTracks.Count)
+                                : Math.Clamp(PopularTracks.Count + 1 + ins.Index, 0, PopularTracks.Count);
+                            PopularTracks.Insert(idx, trackToInsert);
+                        }
+                    }
+                }
+
+                if (PopularTracks.Count > 0)
+                {
                     _playbackCoordinator.Sync(PopularTracks);
                 }
 
@@ -706,6 +787,58 @@ public sealed partial class ArtistViewModel : BaseViewModel
         OnPropertyChanged(nameof(CanExpandCollection));
         OnPropertyChanged(nameof(CollectionExpandText));
         OnPropertyChanged(nameof(CollectionExpandGlyph));
+    }
+
+    [RelayCommand]
+    public async Task LoadMorePopularTracksAsync()
+    {
+        if (IsLoadingMorePopularTracks || !HasMorePopularTracks) return;
+
+        long targetArtistId = ArtistId;
+        int nextPage = _popularTracksPage + 1;
+        IsLoadingMorePopularTracks = true;
+
+        try
+        {
+            var response = await _musicService.GetArtistTracksAsync(targetArtistId, nextPage, PopularTracksPageSize).ConfigureAwait(false);
+            RunOnUi(() =>
+            {
+                if (ArtistId != targetArtistId) return;
+
+                if (response?.Tracks != null && response.Tracks.Count > 0)
+                {
+                    var existingIds = new HashSet<string>(PopularTracks.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
+                    foreach (var track in response.Tracks)
+                    {
+                        if (existingIds.Add(track.Id))
+                        {
+                            PopularTracks.Add(track);
+                        }
+                    }
+                    _popularTracksPage = nextPage;
+                    if (response.Pager != null)
+                    {
+                        _popularTracksTotal = response.Pager.Total;
+                    }
+                    HasMorePopularTracks = response.Tracks.Count >= PopularTracksPageSize &&
+                                           PopularTracks.Count < _popularTracksTotal;
+                    _playbackCoordinator.Sync(PopularTracks);
+                }
+                else
+                {
+                    HasMorePopularTracks = false;
+                }
+                OnPropertyChanged(nameof(LoadMorePopularTracksText));
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] LoadMorePopularTracks error: {ex.Message}");
+        }
+        finally
+        {
+            RunOnUi(() => IsLoadingMorePopularTracks = false);
+        }
     }
 
     [RelayCommand]

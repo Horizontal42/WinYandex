@@ -660,6 +660,25 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <!-- Load More Popular Tracks Button -->
+                    <Button Command="{x:Bind ViewModel.LoadMorePopularTracksCommand}"
+                            Visibility="{x:Bind ViewModel.HasMorePopularTracks, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                            HorizontalAlignment="Stretch"
+                            Height="38"
+                            Margin="0,4,0,0"
+                            CornerRadius="8"
+                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            helpers:CursorHelper.UseHandCursor="True">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                            <FontIcon Glyph="&#xE70D;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="{x:Bind ViewModel.LoadMorePopularTracksText, Mode=OneWay}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <!-- 4. DISCOGRAPHY / ALBUMS SECTION -->

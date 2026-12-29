@@ -94,6 +94,7 @@ public interface IYandexMusicService
     Task<Playlist?> GetPlaylistWithTracksAsync(long ownerUid, int kind, CancellationToken cancellationToken = default);
     Task<Album?> GetAlbumWithTracksAsync(long albumId, CancellationToken cancellationToken = default);
     Task<ArtistBriefInfoResult?> GetArtistBriefInfoAsync(long artistId, CancellationToken cancellationToken = default);
+    Task<ArtistTracksResponse?> GetArtistTracksAsync(long artistId, int page = 0, int pageSize = 50, CancellationToken cancellationToken = default);
     Task<List<Album>> GetArtistDirectAlbumsAsync(long artistId, int page = 0, int pageSize = 100, CancellationToken cancellationToken = default);
     Task<List<Album>> GetArtistAlsoAlbumsAsync(long artistId, int page = 0, int pageSize = 100, CancellationToken cancellationToken = default);
     Task<SearchResult?> SearchAsync(string query, string type = "all", int page = 0, CancellationToken cancellationToken = default);
