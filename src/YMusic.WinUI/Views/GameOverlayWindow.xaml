@@ -97,17 +97,32 @@
                         Width="3"
                         Height="14"
                         Background="#FFFFD300"
-                        CornerRadius="1.5" />
+                        CornerRadius="1.5"
+                        RenderTransformOrigin="0.5,1">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="Bar1Scale" ScaleY="1.0" />
+                    </Border.RenderTransform>
+                </Border>
                 <Border x:Name="Bar2"
                         Width="3"
-                        Height="8"
+                        Height="14"
                         Background="#FFFFD300"
-                        CornerRadius="1.5" />
+                        CornerRadius="1.5"
+                        RenderTransformOrigin="0.5,1">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="Bar2Scale" ScaleY="0.57" />
+                    </Border.RenderTransform>
+                </Border>
                 <Border x:Name="Bar3"
                         Width="3"
-                        Height="12"
+                        Height="14"
                         Background="#FFFFD300"
-                        CornerRadius="1.5" />
+                        CornerRadius="1.5"
+                        RenderTransformOrigin="0.5,1">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="Bar3Scale" ScaleY="0.86" />
+                    </Border.RenderTransform>
+                </Border>
             </StackPanel>
         </StackPanel>
     </Grid>

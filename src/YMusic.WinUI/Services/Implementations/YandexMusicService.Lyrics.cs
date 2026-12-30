@@ -28,8 +28,8 @@ public sealed partial class YandexMusicService
 
         string cleanTrackId = trackId.Contains(':') ? trackId.Split(':')[0] : trackId;
 
-        // 0. Cache hit: instant return (0 ms)
-        if (_lyricsCache.TryGetValue(cleanTrackId, out var cached) && cached != null && cached.Count > 0)
+        // 0. Cache hit: instant return (0 ms, including negative cache for instrumentals)
+        if (_lyricsCache.TryGetValue(cleanTrackId, out var cached) && cached != null)
         {
             return cached;
         }

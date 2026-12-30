@@ -17,10 +17,12 @@ public sealed partial class NowPlayingDrawerControl : UserControl
     public UIElement TitleBarDragRegion => HeaderBarGrid;
 
     private Storyboard? _currentTransition;
+    private Storyboard? _textRefreshStoryboard;
     private bool _isProgrammaticScrolling;
     private DispatcherQueueTimer? _programmaticScrollResetTimer;
     private DispatcherQueueTimer? _smoothCenterTimer;
     private System.ComponentModel.PropertyChangedEventHandler? _vmPropertyChangedHandler;
+    private XamlRoot? _subscribedXamlRoot;
 
     public NowPlayingDrawerControl()
     {
@@ -51,8 +53,18 @@ public sealed partial class NowPlayingDrawerControl : UserControl
             {
                 DispatcherQueue.TryEnqueue(AnimateTrackChange);
             }
+            else if (e.PropertyName == nameof(PlayerBarViewModel.ShowSyncLyricsButton))
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
+                    {
+                        HeaderBarGrid.UpdateLayout();
+                        UpdateDragPassthroughRegions();
+                    }
+                });
+            }
         };
-        ViewModel.PropertyChanged += _vmPropertyChangedHandler;
 
         SeekSlider.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(SeekSlider_PointerPressed), true);
         SeekSlider.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(SeekSlider_PointerReleased), true);
@@ -118,6 +130,47 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         DrawerVolumePercentageBadge.Visibility = Visibility.Visible;
     }
 
+    private void SeekSlider_PreviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ||
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+
+        if (SeekSlider.Maximum <= 0) return;
+
+        double target;
+        switch (e.Key)
+        {
+            case Windows.System.VirtualKey.Left:
+            case Windows.System.VirtualKey.Down:
+                target = SeekSlider.Value - 5;
+                break;
+            case Windows.System.VirtualKey.Right:
+            case Windows.System.VirtualKey.Up:
+                target = SeekSlider.Value + 5;
+                break;
+            case Windows.System.VirtualKey.PageDown:
+                target = SeekSlider.Value - 10;
+                break;
+            case Windows.System.VirtualKey.PageUp:
+                target = SeekSlider.Value + 10;
+                break;
+            case Windows.System.VirtualKey.Home:
+                target = 0;
+                break;
+            case Windows.System.VirtualKey.End:
+                target = SeekSlider.Maximum;
+                break;
+            default:
+                return;
+        }
+
+        ViewModel.StartSeeking();
+        ViewModel.FinishSeeking(Math.Clamp(target, 0, SeekSlider.Maximum));
+        e.Handled = true;
+    }
+
     private void SeekSlider_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         ViewModel.StartSeeking();
@@ -141,27 +194,63 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
     private void UserControl_Loaded(object sender, RoutedEventArgs e)
     {
+        if (_vmPropertyChangedHandler != null)
+        {
+            ViewModel.PropertyChanged -= _vmPropertyChangedHandler;
+            ViewModel.PropertyChanged += _vmPropertyChangedHandler;
+        }
+        ViewModel.ActiveLyricChanged -= ViewModel_ActiveLyricChanged;
         ViewModel.ActiveLyricChanged += ViewModel_ActiveLyricChanged;
+        LyricsListView.VerticalOffsetChanged -= LyricsListView_VerticalOffsetChanged;
         LyricsListView.VerticalOffsetChanged += LyricsListView_VerticalOffsetChanged;
 
-        _programmaticScrollResetTimer = DispatcherQueue.CreateTimer();
-        _programmaticScrollResetTimer.Interval = TimeSpan.FromMilliseconds(450);
-        _programmaticScrollResetTimer.Tick += (s, args) =>
-        {
-            _programmaticScrollResetTimer.Stop();
-            _isProgrammaticScrolling = false;
-        };
+        SizeChanged -= NowPlayingDrawerControl_SizeChanged;
+        SizeChanged += NowPlayingDrawerControl_SizeChanged;
+        HeaderBarGrid.SizeChanged -= HeaderLayout_SizeChanged;
+        HeaderBarGrid.SizeChanged += HeaderLayout_SizeChanged;
+        HeaderCenterSyncPanel.SizeChanged -= HeaderLayout_SizeChanged;
+        HeaderCenterSyncPanel.SizeChanged += HeaderLayout_SizeChanged;
 
-        _smoothCenterTimer = DispatcherQueue.CreateTimer();
-        _smoothCenterTimer.Interval = TimeSpan.FromMilliseconds(80);
-        _smoothCenterTimer.Tick += (s, args) =>
+        if (_subscribedXamlRoot != XamlRoot)
         {
-            _smoothCenterTimer.Stop();
-            if (ViewModel.ActiveLyricLine != null && !ViewModel.IsUserScrolledAway)
+            if (_subscribedXamlRoot != null)
             {
-                CenterLyricContainer(ViewModel.ActiveLyricLine, false);
+                _subscribedXamlRoot.Changed -= XamlRoot_Changed;
             }
-        };
+            _subscribedXamlRoot = XamlRoot;
+            if (_subscribedXamlRoot != null)
+            {
+                _subscribedXamlRoot.Changed += XamlRoot_Changed;
+            }
+        }
+
+        if (_programmaticScrollResetTimer == null)
+        {
+            _programmaticScrollResetTimer = DispatcherQueue.CreateTimer();
+            _programmaticScrollResetTimer.Interval = TimeSpan.FromMilliseconds(450);
+            _programmaticScrollResetTimer.Tick += (s, args) =>
+            {
+                _programmaticScrollResetTimer.Stop();
+                _isProgrammaticScrolling = false;
+            };
+        }
+
+        if (_smoothCenterTimer == null)
+        {
+            _smoothCenterTimer = DispatcherQueue.CreateTimer();
+            _smoothCenterTimer.Interval = TimeSpan.FromMilliseconds(80);
+            _smoothCenterTimer.Tick += (s, args) =>
+            {
+                _smoothCenterTimer.Stop();
+                if (ViewModel.ActiveLyricLine != null && !ViewModel.IsUserScrolledAway)
+                {
+                    _isProgrammaticScrolling = true;
+                    _programmaticScrollResetTimer?.Stop();
+                    _programmaticScrollResetTimer?.Start();
+                    CenterLyricContainer(ViewModel.ActiveLyricLine, false);
+                }
+            };
+        }
 
         if (ViewModel.ActiveLyricLine != null)
         {
@@ -171,8 +260,13 @@ public sealed partial class NowPlayingDrawerControl : UserControl
             });
         }
 
+        UpdateResponsiveCoverSize();
         UpdateFullscreenIcon();
         UpdateTitleBarInsets();
+        if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
+        {
+            UpdateDragPassthroughRegions();
+        }
     }
 
     private void UserControl_Unloaded(object sender, RoutedEventArgs e)
@@ -183,12 +277,110 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         }
         ViewModel.ActiveLyricChanged -= ViewModel_ActiveLyricChanged;
         LyricsListView.VerticalOffsetChanged -= LyricsListView_VerticalOffsetChanged;
+        SizeChanged -= NowPlayingDrawerControl_SizeChanged;
+        HeaderBarGrid.SizeChanged -= HeaderLayout_SizeChanged;
+        HeaderCenterSyncPanel.SizeChanged -= HeaderLayout_SizeChanged;
+        if (_subscribedXamlRoot != null)
+        {
+            _subscribedXamlRoot.Changed -= XamlRoot_Changed;
+            _subscribedXamlRoot = null;
+        }
         _programmaticScrollResetTimer?.Stop();
         _smoothCenterTimer?.Stop();
         unchecked { ++_coverTransitionId; }
         _pendingCoverUrl = null;
         _crossfadeStoryboard?.Stop();
         _crossfadeStoryboard = null;
+        _textRefreshStoryboard?.Stop();
+        _textRefreshStoryboard = null;
+    }
+
+    private void NowPlayingDrawerControl_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateResponsiveCoverSize();
+    }
+
+    private void HeaderLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
+        {
+            UpdateTitleBarInsets();
+            UpdateDragPassthroughRegions();
+        }
+    }
+
+    private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
+        {
+            UpdateTitleBarInsets();
+            UpdateDragPassthroughRegions();
+        }
+    }
+
+    private void UpdateResponsiveCoverSize()
+    {
+        if (CoverContainer == null || ActualHeight <= 0) return;
+        double size = Math.Clamp(ActualHeight - 430, 180, 340);
+        if (Math.Abs(CoverContainer.Width - size) > 1.0)
+        {
+            CoverContainer.Width = size;
+            CoverContainer.Height = size;
+        }
+    }
+
+    public void UpdateDragPassthroughRegions()
+    {
+        try
+        {
+            if (App.MainWindow?.AppWindow == null || XamlRoot == null || Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            var nonClientInputSrc = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(App.MainWindow.AppWindow.Id);
+            double scale = XamlRoot.RasterizationScale;
+            if (scale <= 0) scale = 1.0;
+
+            var rects = new System.Collections.Generic.List<Windows.Graphics.RectInt32>(3);
+            void AddElementRect(FrameworkElement? el)
+            {
+                if (el == null || el.Visibility != Visibility.Visible || el.ActualWidth <= 0 || el.ActualHeight <= 0)
+                {
+                    return;
+                }
+
+                var bounds = el.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, el.ActualWidth, el.ActualHeight));
+                if (bounds.Width <= 0 || bounds.Height <= 0)
+                {
+                    return;
+                }
+
+                rects.Add(new Windows.Graphics.RectInt32(
+                    (int)Math.Floor(bounds.X * scale),
+                    (int)Math.Floor(bounds.Y * scale),
+                    (int)Math.Ceiling(bounds.Width * scale),
+                    (int)Math.Ceiling(bounds.Height * scale)));
+            }
+
+            AddElementRect(HeaderLeftInteractivePanel);
+            AddElementRect(HeaderCenterSyncPanel);
+            AddElementRect(HeaderRightInteractivePanel);
+
+            nonClientInputSrc.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
+        }
+        catch { }
+    }
+
+    public void ClearDragPassthroughRegions()
+    {
+        try
+        {
+            if (App.MainWindow?.AppWindow == null) return;
+            var nonClientInputSrc = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(App.MainWindow.AppWindow.Id);
+            nonClientInputSrc.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, Array.Empty<Windows.Graphics.RectInt32>());
+        }
+        catch { }
     }
 
     public void UpdateTitleBarInsets()
@@ -313,7 +505,7 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         UpdateTitleBarInsets();
     }
 
-    private void UpdateFullscreenIcon()
+    public void UpdateFullscreenIcon()
     {
         if (FullscreenIcon == null) return;
         bool isFull = App.MainWindow?.IsFullScreen == true;
@@ -411,6 +603,17 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
         _currentTransition = sb;
         sb.Begin();
+
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
+            {
+                UpdateLayout();
+                UpdateTitleBarInsets();
+                App.MainWindow?.SetTitleBar(TitleBarDragRegion);
+                UpdateDragPassthroughRegions();
+            }
+        });
     }
 
     private Storyboard? _crossfadeStoryboard;
@@ -590,6 +793,7 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
     private void AnimateTextSoftRefresh()
     {
+        _textRefreshStoryboard?.Stop();
         var sb = new Storyboard();
         var textAnim = new DoubleAnimation
         {
@@ -601,6 +805,14 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         Storyboard.SetTarget(textAnim, TrackInfoPanel);
         Storyboard.SetTargetProperty(textAnim, "Opacity");
         sb.Children.Add(textAnim);
+        sb.Completed += (s, e) =>
+        {
+            if (ReferenceEquals(_textRefreshStoryboard, sb))
+            {
+                _textRefreshStoryboard = null;
+            }
+        };
+        _textRefreshStoryboard = sb;
         sb.Begin();
     }
 
@@ -608,6 +820,12 @@ public sealed partial class NowPlayingDrawerControl : UserControl
     {
         _currentTransition?.Stop();
         _currentTransition = null;
+        unchecked { ++_coverTransitionId; }
+        _pendingCoverUrl = null;
+        _crossfadeStoryboard?.Stop();
+        _crossfadeStoryboard = null;
+        _textRefreshStoryboard?.Stop();
+        _textRefreshStoryboard = null;
 
         IsHitTestVisible = false;
 
@@ -674,90 +892,22 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
         _currentTransition = sb;
         sb.Begin();
+
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
+            {
+                UpdateLayout();
+                UpdateTitleBarInsets();
+                App.MainWindow?.SetTitleBar(TitleBarDragRegion);
+                UpdateDragPassthroughRegions();
+            }
+        });
     }
 
     private async void DrawerTrackOptionsFlyout_Opening(object? sender, object e)
     {
         await ViewModel.PopulatePlaylistSubItemAsync(DrawerAddToPlaylistSubItem);
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool ReleaseCapture();
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    private const uint WM_SYSCOMMAND = 0x0112;
-    private const int SC_DRAGMOVE = 0xF012;
-
-    private void HeaderBarGrid_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        // Don't drag if clicked on an interactive control (Button, Slider, etc.)
-        if (e.OriginalSource is DependencyObject dep)
-        {
-            var parent = dep;
-            while (parent != null && parent != HeaderBarGrid)
-            {
-                if (parent is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
-                {
-                    return;
-                }
-                parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent);
-            }
-        }
-
-        var point = e.GetCurrentPoint(HeaderBarGrid);
-        if (point.Position.X < 0 || point.Position.X > HeaderBarGrid.ActualWidth ||
-            point.Position.Y < 0 || point.Position.Y > HeaderBarGrid.ActualHeight)
-        {
-            return;
-        }
-
-        if (point.Properties.IsLeftButtonPressed)
-        {
-            IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-            if (hwnd != IntPtr.Zero)
-            {
-                ReleaseCapture();
-                SendMessage(hwnd, WM_SYSCOMMAND, (IntPtr)SC_DRAGMOVE, IntPtr.Zero);
-                e.Handled = true;
-            }
-        }
-    }
-
-    private void HeaderBarGrid_DoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject dep)
-        {
-            var parent = dep;
-            while (parent != null && parent != HeaderBarGrid)
-            {
-                if (parent is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
-                {
-                    return;
-                }
-                parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent);
-            }
-        }
-
-        var point = e.GetPosition(HeaderBarGrid);
-        if (point.X < 0 || point.X > HeaderBarGrid.ActualWidth ||
-            point.Y < 0 || point.Y > HeaderBarGrid.ActualHeight)
-        {
-            return;
-        }
-
-        if (App.MainWindow?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
-        {
-            if (presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized)
-            {
-                presenter.Restore();
-            }
-            else
-            {
-                presenter.Maximize();
-            }
-        }
     }
 }
 

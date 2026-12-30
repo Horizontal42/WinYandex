@@ -1,5 +1,6 @@
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -17,11 +18,18 @@ public class BulkObservableCollection<T> : ObservableCollection<T>
 
     public void ReplaceAll(IEnumerable<T> items)
     {
+        ArgumentNullException.ThrowIfNull(items);
+
+        // Guard against self-aliasing or lazy enumerables referencing this collection
+        var snapshot = ReferenceEquals(items, this) || items is not ICollection<T>
+            ? new List<T>(items)
+            : items;
+
         _suppressNotification = true;
         try
         {
             Items.Clear();
-            foreach (var item in items)
+            foreach (var item in snapshot)
             {
                 Items.Add(item);
             }

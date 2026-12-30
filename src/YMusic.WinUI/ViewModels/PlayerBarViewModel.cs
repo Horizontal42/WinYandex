@@ -49,6 +49,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TrackTitle))]
     [NotifyPropertyChangedFor(nameof(ArtistNames))]
+    [NotifyPropertyChangedFor(nameof(ArtistInfoTooltip))]
     [NotifyPropertyChangedFor(nameof(HasTrack))]
     private Track? _currentTrack;
 
@@ -144,19 +145,18 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         }
     }
 
+    private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush DislikedHeartBrush = new(Windows.UI.Color.FromArgb(255, 255, 85, 85));
+    private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush LikedHeartBrush = new(Windows.UI.Color.FromArgb(255, 255, 51, 102));
+
     public Microsoft.UI.Xaml.Media.Brush LikeBrush
     {
         get
         {
-            if (IsCurrentTrackDisliked)
-            {
-                return new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 85, 85));
-            }
-            if (IsCurrentTrackLiked)
-            {
-                return new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 51, 102));
-            }
-            return (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+            if (IsCurrentTrackDisliked) return DislikedHeartBrush;
+            if (IsCurrentTrackLiked) return LikedHeartBrush;
+            return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var br) && br is Microsoft.UI.Xaml.Media.Brush b
+                ? b
+                : DislikedHeartBrush;
         }
     }
 
@@ -290,8 +290,21 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     private bool _isPlaying;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(FormattedPosition))]
     private TimeSpan _position;
+
+    private int _lastDisplayedPositionSeconds = -1;
+    private int _pendingPositionDispatch;
+    private long _latestPositionTicks;
+
+    partial void OnPositionChanged(TimeSpan value)
+    {
+        int totalSec = (int)value.TotalSeconds;
+        if (totalSec != _lastDisplayedPositionSeconds)
+        {
+            _lastDisplayedPositionSeconds = totalSec;
+            OnPropertyChanged(nameof(FormattedPosition));
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FormattedDuration))]
@@ -780,7 +793,6 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         if (oldCts != null)
         {
             try { oldCts.Cancel(); } catch { }
-            try { oldCts.Dispose(); } catch { }
         }
         var token = newCts.Token;
 
@@ -790,11 +802,12 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             await Task.Delay(150, token).ConfigureAwait(false);
             if (token.IsCancellationRequested) return;
 
+            bool isEn = Loc?.CurrentLanguage == "en";
             RunOnUi(() =>
             {
                 if (token.IsCancellationRequested) return;
                 IsLoadingLyrics = true;
-                LyricsStatusText = "Loading lyrics...";
+                LyricsStatusText = isEn ? "Loading lyrics..." : "Загрузка текста...";
             });
 
             double durationSec = track.DurationMs > 0 ? track.DurationMs / 1000.0 : DurationSeconds;
@@ -831,7 +844,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
                     Lyrics.Clear();
                     HasLyrics = false;
                     HasSyncedLyrics = false;
-                    LyricsStatusText = "No lyrics available for this track";
+                    LyricsStatusText = isEn ? "No lyrics available for this track" : "Текст для этого трека не найден";
                 }
             });
         }
@@ -843,11 +856,12 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         {
             if (!token.IsCancellationRequested)
             {
+                bool isEn = Loc?.CurrentLanguage == "en";
                 RunOnUi(() =>
                 {
                     HasLyrics = false;
                     HasSyncedLyrics = false;
-                    LyricsStatusText = "Failed to load lyrics";
+                    LyricsStatusText = isEn ? "Failed to load lyrics" : "Не удалось загрузить текст";
                 });
             }
         }
@@ -857,6 +871,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             {
                 RunOnUi(() => IsLoadingLyrics = false);
             }
+            newCts.Dispose();
         }
     }
 
@@ -872,14 +887,22 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             return;
         }
 
+        Interlocked.Exchange(ref _latestPositionTicks, position.Ticks);
+        if (Interlocked.CompareExchange(ref _pendingPositionDispatch, 1, 0) != 0)
+        {
+            return;
+        }
+
         RunOnUi(() =>
         {
+            Interlocked.Exchange(ref _pendingPositionDispatch, 0);
             if (_isUserSeeking) return;
-            Position = position;
-            PositionSeconds = position.TotalSeconds;
+            var latestPos = TimeSpan.FromTicks(Interlocked.Read(ref _latestPositionTicks));
+            Position = latestPos;
+            PositionSeconds = latestPos.TotalSeconds;
             if (IsNowPlayingDrawerOpen)
             {
-                UpdateActiveLyric(position);
+                UpdateActiveLyric(latestPos);
             }
         });
     }
@@ -1020,13 +1043,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
     private void OnMuteChanged(object? sender, bool isMuted)
     {
-        RunOnUi(() =>
-        {
-            IsMuted = isMuted;
-            OnPropertyChanged(nameof(VolumePercentageText));
-            OnPropertyChanged(nameof(VolumeTooltip));
-            OnPropertyChanged(nameof(MuteTooltip));
-        });
+        RunOnUi(() => IsMuted = isMuted);
     }
 
     private void OnRepeatModeChanged(object? sender, RepeatMode repeatMode)
@@ -1106,8 +1123,6 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         {
             _audioPlayer.Volume = value;
         }
-        OnPropertyChanged(nameof(VolumePercentageText));
-        OnPropertyChanged(nameof(VolumeTooltip));
     }
 
     public void ChangeVolume(double delta)
@@ -1261,6 +1276,10 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         _audioPlayer.Seek(target);
         Position = target;
         PositionSeconds = seconds;
+        if (IsNowPlayingDrawerOpen)
+        {
+            UpdateActiveLyric(target);
+        }
     }
 
     private bool _isReorderingFromUi;
@@ -1849,7 +1868,8 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
                 };
                 item.Click += async (s, args) =>
                 {
-                    await AddCurrentTrackToPlaylistAsync(playlist);
+                    try { await AddCurrentTrackToPlaylistAsync(playlist); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[AddCurrentTrackToPlaylistAsync Error] {ex.Message}"); }
                 };
                 subItem.Items.Add(item);
             }

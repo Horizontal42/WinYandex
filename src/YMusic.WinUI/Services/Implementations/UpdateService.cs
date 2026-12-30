@@ -29,12 +29,20 @@ public sealed class UpdateService : IUpdateService
     {
         Timeout = Timeout.InfiniteTimeSpan
     };
+    private static readonly HttpClient NoRedirectHttpClient = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(15)
+    };
 
     static UpdateService()
     {
         HttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinYandex-App/1.0");
         HttpClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         DownloadHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinYandex-App/1.0");
+        NoRedirectHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinYandex-App/1.0");
     }
 
     public static string AppVersion
@@ -70,27 +78,106 @@ public sealed class UpdateService : IUpdateService
         try
         {
             string url = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
-            using var response = await HttpClient.GetAsync(url, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            HttpResponseMessage? response = null;
+            try
             {
-                return info;
+                response = await HttpClient.GetAsync(url, ct).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex)
+            {
+                Debug.WriteLine($"[UpdateService] GitHub API request failed, trying web redirect fallback: {ex.Message}");
             }
 
-            string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
+            string tagName = string.Empty;
+            string rawBody = string.Empty;
 
-            string tagName = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() ?? "" : "";
+            if (response != null && response.IsSuccessStatusCode)
+            {
+                using (response)
+                {
+                    string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                    using var doc = JsonDocument.Parse(json);
+                    var root = doc.RootElement;
+
+                    tagName = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() ?? "" : "";
+                    if (root.TryGetProperty("name", out var nameProp))
+                    {
+                        info.ReleaseName = nameProp.GetString() ?? tagName;
+                    }
+                    rawBody = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() ?? "" : "";
+                    info.ReleaseNotes = rawBody;
+
+                    if (root.TryGetProperty("html_url", out var htmlProp))
+                    {
+                        info.HtmlUrl = htmlProp.GetString() ?? info.HtmlUrl;
+                    }
+                    if (root.TryGetProperty("published_at", out var pubProp) && pubProp.TryGetDateTime(out var pubDate))
+                    {
+                        info.PublishedAt = pubDate;
+                    }
+
+                    // Find best asset (prefer .exe installer, fallback to .zip) and locate checksum assets
+                    if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
+                    {
+                        JsonElement? bestAsset = null;
+                        string? checksumUrl = null;
+
+                        foreach (var asset in assetsProp.EnumerateArray())
+                        {
+                            string name = asset.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
+                            string? assetDownloadUrl = asset.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
+
+                            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                bestAsset = asset;
+                            }
+                            else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && bestAsset == null)
+                            {
+                                bestAsset = asset;
+                            }
+                            else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(name, "checksums.txt", StringComparison.OrdinalIgnoreCase))
+                            {
+                                checksumUrl = assetDownloadUrl;
+                            }
+                            else if (name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase) && checksumUrl == null)
+                            {
+                                checksumUrl = assetDownloadUrl;
+                            }
+                        }
+
+                        if (bestAsset.HasValue)
+                        {
+                            var a = bestAsset.Value;
+                            info.AssetName = a.TryGetProperty("name", out var an) ? an.GetString() : null;
+                            info.DownloadUrl = a.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
+                            info.FileSizeBytes = a.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
+                        }
+
+                        info.ChecksumAssetUrl = checksumUrl;
+                    }
+                }
+            }
+            else
+            {
+                response?.Dispose();
+                string? redirectTag = await TryResolveLatestTagFromWebRedirectAsync(ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(redirectTag))
+                {
+                    return info;
+                }
+
+                tagName = redirectTag;
+                string fallbackClean = tagName.TrimStart('v', 'V');
+                info.ReleaseName = $"WinYandex {tagName}";
+                info.HtmlUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{tagName}";
+                info.AssetName = $"WinYandex-v{fallbackClean}-Setup-x64.exe";
+                info.DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{tagName}/{info.AssetName}";
+                info.ChecksumAssetUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{tagName}/SHA256SUMS.txt";
+            }
+
             string cleanTag = tagName.TrimStart('v', 'V');
             info.LatestVersion = cleanTag;
-
-            if (root.TryGetProperty("name", out var nameProp))
-            {
-                info.ReleaseName = nameProp.GetString() ?? tagName;
-            }
-
-            string rawBody = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() ?? "" : "";
-            info.ReleaseNotes = rawBody;
 
             bool isGenericChangelog = string.IsNullOrWhiteSpace(info.ReleaseNotes) ||
                                      info.ReleaseNotes.Contains("Full Changelog", StringComparison.OrdinalIgnoreCase) ||
@@ -183,57 +270,6 @@ public sealed class UpdateService : IUpdateService
                 }
             }
 
-            if (root.TryGetProperty("html_url", out var htmlProp))
-            {
-                info.HtmlUrl = htmlProp.GetString() ?? info.HtmlUrl;
-            }
-
-            if (root.TryGetProperty("published_at", out var pubProp) && pubProp.TryGetDateTime(out var pubDate))
-            {
-                info.PublishedAt = pubDate;
-            }
-
-            // Find best asset (prefer .exe installer, fallback to .zip) and locate checksum assets
-            if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
-            {
-                JsonElement? bestAsset = null;
-                string? checksumUrl = null;
-
-                foreach (var asset in assetsProp.EnumerateArray())
-                {
-                    string name = asset.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
-                    string? assetDownloadUrl = asset.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
-
-                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                    {
-                        bestAsset = asset;
-                    }
-                    else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && bestAsset == null)
-                    {
-                        bestAsset = asset;
-                    }
-                    else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(name, "checksums.txt", StringComparison.OrdinalIgnoreCase))
-                    {
-                        checksumUrl = assetDownloadUrl;
-                    }
-                    else if (name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase) && checksumUrl == null)
-                    {
-                        checksumUrl = assetDownloadUrl;
-                    }
-                }
-
-                if (bestAsset.HasValue)
-                {
-                    var a = bestAsset.Value;
-                    info.AssetName = a.TryGetProperty("name", out var an) ? an.GetString() : null;
-                    info.DownloadUrl = a.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
-                    info.FileSizeBytes = a.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
-                }
-
-                info.ChecksumAssetUrl = checksumUrl;
-            }
-
             // Attempt to extract expected SHA-256 hash from original release body (or fallback to release notes)
             if (!string.IsNullOrWhiteSpace(info.AssetName))
             {
@@ -249,6 +285,32 @@ public sealed class UpdateService : IUpdateService
         }
 
         return info;
+    }
+
+    private static async Task<string?> TryResolveLatestTagFromWebRedirectAsync(CancellationToken ct)
+    {
+        try
+        {
+            string webLatestUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/latest";
+            using var resp = await NoRedirectHttpClient.GetAsync(webLatestUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var location = resp.Headers.Location?.ToString();
+            if (string.IsNullOrWhiteSpace(location)) return null;
+
+            const string marker = "/releases/tag/";
+            int idx = location.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+
+            string tag = location.Substring(idx + marker.Length).Trim('/');
+            int qIdx = tag.IndexOfAny(new[] { '?', '#' });
+            if (qIdx >= 0) tag = tag.Substring(0, qIdx);
+
+            return string.IsNullOrWhiteSpace(tag) ? null : Uri.UnescapeDataString(tag);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[UpdateService] Web redirect fallback error: {ex.Message}");
+            return null;
+        }
     }
 
     public async Task<string> DownloadUpdateAsync(
@@ -474,6 +536,7 @@ public sealed class UpdateService : IUpdateService
             }
 
             // Clean shutdown of current app to allow overwriting files
+            try { App.ShutdownServices(); } catch { }
             if (Application.Current != null)
             {
                 Application.Current.Exit();

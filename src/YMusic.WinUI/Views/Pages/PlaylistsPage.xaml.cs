@@ -41,8 +41,23 @@ public sealed partial class PlaylistsPage : Page
 
         ApplyInitialViewState();
 
-        ViewModel.PropertyChanged += (s, e) =>
-        {
+        Loaded += PlaylistsPage_Loaded;
+        Unloaded += PlaylistsPage_Unloaded;
+    }
+
+    private void PlaylistsPage_Loaded(object sender, RoutedEventArgs e)
+    {
+        ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+    }
+
+    private void PlaylistsPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+    }
+
+    private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
             if (e.PropertyName == nameof(PlaylistsViewModel.IsDetailOpen))
             {
                 DispatcherQueue.TryEnqueue(() =>
@@ -145,7 +160,6 @@ public sealed partial class PlaylistsPage : Page
                     }
                 });
             }
-        };
     }
 
     private void ApplyInitialViewState()

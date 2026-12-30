@@ -179,7 +179,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
 
     public void InitializeThumbnailButtons()
     {
-        if (_hWnd == IntPtr.Zero) return;
+        if (_hWnd == IntPtr.Zero || _thumbButtonsAdded) return;
 
         if (_taskbarList == null)
         {
@@ -685,7 +685,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
                 }
             }
 
-            var dq = _shellWindow?.DispatcherQueue;
+            var dq = App.MainDispatcherQueue;
             if (dq != null && !dq.HasThreadAccess)
             {
                 dq.TryEnqueue(CheckAndNotify);
@@ -847,22 +847,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
     public void ExitApplication()
     {
         IsExplicitExit = true;
-        try
-        {
-            _audioPlayer.SaveCurrentState();
-        }
-        catch { }
-
-        try
-        {
-            App.GetService<IDiscordRpcService>()?.Dispose();
-            App.GetService<IObsOverlayService>()?.Dispose();
-            App.GetService<IGameOverlayService>()?.Dispose();
-            _audioPlayer.Dispose();
-        }
-        catch { }
-
-        Dispose();
+        App.ShutdownServices();
 
         try
         {
@@ -950,6 +935,8 @@ public sealed class TrayNotificationService : ITrayNotificationService
                 pt.Y,
                 _hWnd,
                 IntPtr.Zero);
+
+            PostMessageW(_hWnd, 0x0000 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
 
             switch (cmd)
             {
@@ -1104,6 +1091,12 @@ public sealed class TrayNotificationService : ITrayNotificationService
         {
             DestroyIcon(_hIcon);
             _hIcon = IntPtr.Zero;
+        }
+
+        if (_taskbarList != null)
+        {
+            try { Marshal.ReleaseComObject(_taskbarList); } catch { }
+            _taskbarList = null;
         }
 
         if (_hBigIcon != IntPtr.Zero)
@@ -1448,6 +1441,10 @@ public sealed class TrayNotificationService : ITrayNotificationService
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr LoadIconW(IntPtr hInstance, IntPtr lpIconName);

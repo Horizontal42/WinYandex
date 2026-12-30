@@ -1,7 +1,6 @@
 #nullable enable
 
 using System;
-using System.IO;
 using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,33 +17,14 @@ public sealed partial class WavePage : Page
     public WavePage()
     {
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
-        try
-        {
-            Log("WavePage ctor starting...");
-            ViewModel = App.GetService<WaveViewModel>();
-            Log("WavePage ViewModel resolved.");
-            InitializeComponent();
-            Log("WavePage InitializeComponent finished.");
-        }
-        catch (Exception ex)
-        {
-            Log($"[CRITICAL] WavePage ctor failed: {ex}");
-            throw;
-        }
+        ViewModel = App.GetService<WaveViewModel>();
+        InitializeComponent();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        try
-        {
-            ViewModel.SyncPlayerState();
-            Log("WavePage OnNavigatedTo completed.");
-        }
-        catch (Exception ex)
-        {
-            Log($"[ERROR] WavePage OnNavigatedTo: {ex}");
-        }
+        ViewModel.SyncPlayerState();
     }
 
     private void PresetButton_Click(object sender, RoutedEventArgs e)
@@ -75,17 +55,5 @@ public sealed partial class WavePage : Page
         {
             _ = ViewModel.PlayUpcomingTrackCommand.ExecuteAsync(track);
         }
-    }
-
-    private static void Log(string message)
-    {
-        try
-        {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(appData, "YMusic");
-            Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "app_debug.log"), $"[{DateTime.Now:HH:mm:ss.fff}] {message}\n");
-        }
-        catch { }
     }
 }

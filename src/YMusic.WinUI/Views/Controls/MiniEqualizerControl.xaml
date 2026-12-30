@@ -15,8 +15,7 @@
                 From="0.20" To="0.95"
                 Duration="0:0:0.42"
                 AutoReverse="True"
-                RepeatBehavior="Forever"
-                EnableDependentAnimation="True">
+                RepeatBehavior="Forever">
                 <DoubleAnimation.EasingFunction>
                     <SineEase EasingMode="EaseInOut" />
                 </DoubleAnimation.EasingFunction>
@@ -28,8 +27,7 @@
                 From="0.85" To="0.20"
                 Duration="0:0:0.32"
                 AutoReverse="True"
-                RepeatBehavior="Forever"
-                EnableDependentAnimation="True">
+                RepeatBehavior="Forever">
                 <DoubleAnimation.EasingFunction>
                     <SineEase EasingMode="EaseInOut" />
                 </DoubleAnimation.EasingFunction>
@@ -41,8 +39,7 @@
                 From="0.30" To="1.00"
                 Duration="0:0:0.50"
                 AutoReverse="True"
-                RepeatBehavior="Forever"
-                EnableDependentAnimation="True">
+                RepeatBehavior="Forever">
                 <DoubleAnimation.EasingFunction>
                     <SineEase EasingMode="EaseInOut" />
                 </DoubleAnimation.EasingFunction>
@@ -54,8 +51,7 @@
                 From="0.75" To="0.25"
                 Duration="0:0:0.37"
                 AutoReverse="True"
-                RepeatBehavior="Forever"
-                EnableDependentAnimation="True">
+                RepeatBehavior="Forever">
                 <DoubleAnimation.EasingFunction>
                     <SineEase EasingMode="EaseInOut" />
                 </DoubleAnimation.EasingFunction>
@@ -63,7 +59,8 @@
         </Storyboard>
     </UserControl.Resources>
 
-    <Grid Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Viewbox Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal"
                     Spacing="2"
                     HorizontalAlignment="Center"
@@ -121,5 +118,6 @@
                 </Rectangle.RenderTransform>
             </Rectangle>
         </StackPanel>
-    </Grid>
+        </Grid>
+    </Viewbox>
 </UserControl>

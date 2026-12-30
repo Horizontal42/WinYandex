@@ -64,21 +64,39 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
 
     public void Initialize()
     {
-        try
+        string themeKey = _settingsService.AppTheme;
+        bool isBuiltIn = string.IsNullOrWhiteSpace(themeKey) ||
+                         themeKey.Equals("dark", StringComparison.OrdinalIgnoreCase) ||
+                         themeKey.Equals("light", StringComparison.OrdinalIgnoreCase) ||
+                         themeKey.Equals("system", StringComparison.OrdinalIgnoreCase);
+
+        void InitCore()
         {
-            Directory.CreateDirectory(ThemesDirectory);
-
-            EnsureDefaultTemplates();
-
-            ReloadThemesInternal();
-
-            StartDirectoryWatcher();
-
-            Task.Run(RegisterProtocolAndAssociations);
+            try
+            {
+                Directory.CreateDirectory(ThemesDirectory);
+                EnsureDefaultTemplates();
+                ReloadThemesInternal();
+                StartDirectoryWatcher();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[CustomThemeService] Initialize error: {ex.Message}");
+            }
         }
-        catch (Exception ex)
+
+        if (isBuiltIn)
         {
-            Debug.WriteLine($"[CustomThemeService] Initialize error: {ex.Message}");
+            _ = Task.Run(() =>
+            {
+                InitCore();
+                RegisterProtocolAndAssociations();
+            });
+        }
+        else
+        {
+            InitCore();
+            _ = Task.Run(RegisterProtocolAndAssociations);
         }
     }
 
@@ -188,7 +206,7 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName,
-                Filter = "*.*",
+                Filter = "*.json",
                 EnableRaisingEvents = true
             };
 
@@ -210,15 +228,17 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
         lock (_lock)
         {
             if (_disposed) return;
-            _debounceTimer?.Dispose();
-            _debounceTimer = new Timer(_ =>
+            if (_debounceTimer == null)
             {
-                lock (_lock)
+                _debounceTimer = new Timer(_ =>
                 {
-                    if (_disposed) return;
-                }
-                ReloadThemesInternal();
-            }, null, 250, Timeout.Infinite);
+                    if (!_disposed) ReloadThemesInternal();
+                }, null, 250, Timeout.Infinite);
+            }
+            else
+            {
+                _debounceTimer.Change(250, Timeout.Infinite);
+            }
         }
     }
 
@@ -671,32 +691,42 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
             string? exePath = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return;
 
+            string expectedCmd = $"\"{exePath}\" \"%1\"";
+            string expectedIcon = $"\"{exePath}\",0";
+
             // 1. winyandex:// protocol
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\winyandex"))
             {
-                key.SetValue("", "URL:WinYandex Protocol");
-                key.SetValue("URL Protocol", "");
+                if (!string.Equals(key.GetValue("") as string, "URL:WinYandex Protocol", StringComparison.Ordinal))
+                    key.SetValue("", "URL:WinYandex Protocol");
+                if (key.GetValue("URL Protocol") == null)
+                    key.SetValue("URL Protocol", "");
                 using var cmdKey = key.CreateSubKey(@"shell\open\command");
-                cmdKey.SetValue("", $"\"{exePath}\" \"%1\"");
+                if (!string.Equals(cmdKey.GetValue("") as string, expectedCmd, StringComparison.Ordinal))
+                    cmdKey.SetValue("", expectedCmd);
             }
 
             // 2. .wytheme extension
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.wytheme"))
             {
-                key.SetValue("", "WinYandex.Theme");
+                if (!string.Equals(key.GetValue("") as string, "WinYandex.Theme", StringComparison.Ordinal))
+                    key.SetValue("", "WinYandex.Theme");
             }
 
             // 3. WinYandex.Theme ProgID
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\WinYandex.Theme"))
             {
-                key.SetValue("", "WinYandex Theme Package");
+                if (!string.Equals(key.GetValue("") as string, "WinYandex Theme Package", StringComparison.Ordinal))
+                    key.SetValue("", "WinYandex Theme Package");
                 using (var iconKey = key.CreateSubKey("DefaultIcon"))
                 {
-                    iconKey.SetValue("", $"\"{exePath}\",0");
+                    if (!string.Equals(iconKey.GetValue("") as string, expectedIcon, StringComparison.Ordinal))
+                        iconKey.SetValue("", expectedIcon);
                 }
                 using (var cmdKey = key.CreateSubKey(@"shell\open\command"))
                 {
-                    cmdKey.SetValue("", $"\"{exePath}\" \"%1\"");
+                    if (!string.Equals(cmdKey.GetValue("") as string, expectedCmd, StringComparison.Ordinal))
+                        cmdKey.SetValue("", expectedCmd);
                 }
             }
         }
@@ -717,8 +747,10 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
     {
         lock (_lock)
         {
+            if (_disposed) return;
             _disposed = true;
             _watcher?.Dispose();
+            _watcher = null;
             _debounceTimer?.Dispose();
             _debounceTimer = null;
         }

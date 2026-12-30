@@ -3,6 +3,23 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.0.0] — 2026-12-30
+
+### Interface & Layout
+* **Now Playing Header Drag Fix**: replaced synchronous Win32 `SC_DRAGMOVE` dragging with native WinUI 3 titlebar regions and `InputNonClientPointerSource` passthrough rects, fixing the header sticking to the mouse cursor; synchronized insets and fullscreen icons on `F11` and DPI changes.
+* **Virtualization & Lazy Loading**: migrated track/album/playlist grids on Wave, Playlists, Explore, Artist, and Search pages to virtualized `ListView`/`ItemsRepeater` layouts, and added `x:Load` lazy loading for Search tabs and all 7 Profile settings sections.
+* **Responsive Layout & Theme Contrast**: fixed card clipping on Artist/Search pages, removed hardcoded `360px` track title caps, made PlayerBar, Now Playing cover, LoginPage, and Playlists modals adapt cleanly to smaller windows, and fixed Light-theme hover/badge contrast.
+
+### Performance & Responsiveness
+* **UI Thread Optimization**: removed global recursive `CursorHelper` visual-tree reflection walks, eliminated UI-thread `EnableDependentAnimation` loops in `MiniEqualizerControl` and `Height` layout ticks in `GameOverlayWindow`, paused hidden animations (`BottomPlayerBar` behind drawer, `MarqueeTextControl`, `LoginPage` rings), and added `DecodePixelWidth` decoding + cached brushes/thumbnails.
+* **Collections & State**: switched large track/catalog collections to `BulkObservableCollection` with 180 ms debounced filtering, zero-allocation `Span` track ID matching, coalesced `TrackPlaybackCoordinator` / 1 Hz `PlayerBarViewModel` updates, and lock-free `AudioCacheService.IsTrackCached` with off-UI cache size calculation.
+* **Faster Startup & Clean Shutdown**: deferred cache index self-heal, `FckCensorService`, non-active custom themes, and auxiliary services off the startup UI thread, debounced atomic `settings.json` saves, and unified graceful shutdown via `App.ShutdownServices()`.
+
+### Playback, Network & Integrations
+* **Playback & API Stability**: fixed 250 ms `CheckCrossfade` retry storms, released `_outputLock` before track loads, cut periodic playback state writes to 15 s compact JSON, fixed premature proxy fallback and instrumental lyrics negative caching, and added cancellation/generation guards in ViewModels.
+* **Integrations & Updates**: added backoff and proper disposal to `DiscordRpcService`, switched `ObsOverlayService` to a bounded `Channel` with 15 s SSE keepalive and no redundant polling while SSE is open, guarded duplicate taskbar COM calls in `TrayNotificationService`, fixed hung zombie termination in `Program.cs`, and added GitHub web-redirect fallback to `UpdateService`.
+
+---
 ## [0.9.99] — 2026-12-15
 
 ### Playback

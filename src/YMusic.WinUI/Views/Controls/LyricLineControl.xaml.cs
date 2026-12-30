@@ -16,6 +16,7 @@ public sealed partial class LyricLineControl : UserControl
     private LyricLine? _line;
     private Storyboard? _currentStoryboard;
     private bool _isPointerOver;
+    private bool _isSubscribed;
 
     public static readonly DependencyProperty LineProperty =
         DependencyProperty.Register(
@@ -65,6 +66,11 @@ public sealed partial class LyricLineControl : UserControl
     {
         if (_line == line && _line != null)
         {
+            if (IsLoaded && !_isSubscribed)
+            {
+                _line.PropertyChanged += Line_PropertyChanged;
+                _isSubscribed = true;
+            }
             UpdateVisualState(animate: false);
             return;
         }
@@ -74,7 +80,11 @@ public sealed partial class LyricLineControl : UserControl
         _line = line;
         if (_line != null)
         {
-            _line.PropertyChanged += Line_PropertyChanged;
+            if (IsLoaded)
+            {
+                _line.PropertyChanged += Line_PropertyChanged;
+                _isSubscribed = true;
+            }
             LineTextBlock.Text = _line.Text;
             TimestampTextBlock.Text = _line.FormattedTimestamp;
             TimestampTextBlock.Visibility = _line.HasTimestamp ? Visibility.Visible : Visibility.Collapsed;
@@ -110,6 +120,7 @@ public sealed partial class LyricLineControl : UserControl
         if (_line != null)
         {
             _line.PropertyChanged -= Line_PropertyChanged;
+            _isSubscribed = false;
             _line = null;
         }
         _currentStoryboard?.Stop();
@@ -316,17 +327,6 @@ public sealed partial class LyricLineControl : UserControl
         Storyboard.SetTarget(animScaleY, LineScale);
         Storyboard.SetTargetProperty(animScaleY, "ScaleY");
         sb.Children.Add(animScaleY);
-
-        // TranslateX
-        var animTranslateX = new DoubleAnimation
-        {
-            To = targetTranslateX,
-            Duration = duration,
-            EasingFunction = ease
-        };
-        Storyboard.SetTarget(animTranslateX, LineTranslate);
-        Storyboard.SetTargetProperty(animTranslateX, "X");
-        sb.Children.Add(animTranslateX);
 
         // Text Opacity
         var animTextOpacity = new DoubleAnimation

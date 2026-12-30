@@ -68,6 +68,7 @@ public sealed partial class AudioPlayerService
     private async Task<bool> InitializeAudioGraphAsync()
     {
         await _outputLock.WaitAsync().ConfigureAwait(false);
+        bool lockHeld = true;
         AudioGraph? candidate = null;
         try
         {
@@ -130,6 +131,10 @@ public sealed partial class AudioPlayerService
             if (resume && track != null && request == _playRequestId && !_isDisposed)
             {
                 _isPlaying = false;
+                candidate?.Dispose();
+                candidate = null;
+                lockHeld = false;
+                _outputLock.Release();
                 await LoadAndPlayTrackAsync(track, _restoredPosition).ConfigureAwait(false);
             }
             return true;
@@ -142,7 +147,10 @@ public sealed partial class AudioPlayerService
         finally
         {
             candidate?.Dispose();
-            _outputLock.Release();
+            if (lockHeld)
+            {
+                _outputLock.Release();
+            }
         }
     }
 

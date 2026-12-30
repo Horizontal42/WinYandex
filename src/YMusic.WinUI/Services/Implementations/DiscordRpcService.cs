@@ -134,6 +134,8 @@ public sealed class DiscordRpcService : IDiscordRpcService
         }
     }
 
+    private DateTime _nextRetryUtc = DateTime.MinValue;
+
     private void OnSettingChanged(object? sender, string settingName)
     {
         if (settingName == nameof(ISettingsService.DiscordRpcEnabled))
@@ -141,13 +143,33 @@ public sealed class DiscordRpcService : IDiscordRpcService
             if (_settingsService.DiscordRpcEnabled)
             {
                 Log("Discord RPC enabled in settings. Connecting...");
-                EnsureClientInitialized();
-                SchedulePresenceUpdate(100);
+                _nextRetryUtc = DateTime.MinValue;
+                _ = Task.Run(() =>
+                {
+                    EnsureClientInitialized();
+                    SchedulePresenceUpdate(100);
+                });
             }
             else
             {
-                Log("Discord RPC disabled in settings. Clearing presence...");
-                ClearPresence();
+                Log("Discord RPC disabled in settings. Disposing client...");
+                _ = Task.Run(() =>
+                {
+                    lock (_syncLock)
+                    {
+                        try
+                        {
+                            if (_client != null)
+                            {
+                                _client.ClearPresence();
+                                _client.Deinitialize();
+                                _client.Dispose();
+                                _client = null;
+                            }
+                        }
+                        catch { }
+                    }
+                });
             }
         }
         else if (settingName == nameof(ISettingsService.DiscordRpcDetailsTemplate) ||
@@ -224,7 +246,12 @@ public sealed class DiscordRpcService : IDiscordRpcService
 
     public void UpdatePresence(Track? track, bool isPlaying, TimeSpan position, TimeSpan duration)
     {
-        if (_disposed || !_settingsService.DiscordRpcEnabled)
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!_settingsService.DiscordRpcEnabled)
         {
             ClearPresence();
             return;
@@ -238,14 +265,21 @@ public sealed class DiscordRpcService : IDiscordRpcService
 
         lock (_syncLock)
         {
+            if (DateTime.UtcNow < _nextRetryUtc)
+            {
+                return;
+            }
             try
             {
                 EnsureClientInitialized();
                 if (_client == null || !_client.IsInitialized)
                 {
-                    Log("UpdatePresence skipped: client not initialized.");
+                    _nextRetryUtc = DateTime.UtcNow.AddSeconds(30);
+                    _lastUpdateTimeUtc = DateTime.UtcNow;
+                    Log("UpdatePresence skipped: client not initialized (backing off 30s).");
                     return;
                 }
+                _nextRetryUtc = DateTime.MinValue;
 
                 _lastTrackId = track.Id;
                 _lastIsPlaying = isPlaying;
@@ -494,7 +528,7 @@ public sealed class DiscordRpcService : IDiscordRpcService
 
     private sealed class FileAndDebugLogger : DiscordRPC.Logging.ILogger
     {
-        public DiscordRPC.Logging.LogLevel Level { get; set; } = DiscordRPC.Logging.LogLevel.Info;
+        public DiscordRPC.Logging.LogLevel Level { get; set; } = DiscordRPC.Logging.LogLevel.Warning;
 
         public void Trace(string message, params object[] args)
         {

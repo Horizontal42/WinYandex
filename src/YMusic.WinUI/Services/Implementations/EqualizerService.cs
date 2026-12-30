@@ -6,7 +6,7 @@ using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI.Services.Implementations;
 
-public sealed class EqualizerService : IEqualizerService
+public sealed class EqualizerService : IEqualizerService, IDisposable
 {
     private readonly List<EqualizerBand> _bands = new();
     private readonly List<double> _customGains = new() { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
@@ -268,5 +268,14 @@ public sealed class EqualizerService : IEqualizerService
         public string? PresetName { get; set; }
         public List<double>? Gains { get; set; }
         public List<double>? CustomGains { get; set; }
+    }
+
+    public void Dispose()
+    {
+        lock (_saveLock)
+        {
+            _saveTimer?.Dispose();
+            _saveTimer = null;
+        }
     }
 }

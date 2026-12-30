@@ -17,8 +17,11 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
     private readonly ITrackPlaybackCoordinator _playbackCoordinator;
 
     private readonly List<Track> _allTracks = new();
+    private CancellationTokenSource? _loadCts;
+    private CancellationTokenSource? _filterCts;
+    private int _loadGeneration;
 
-    public ObservableCollection<Track> FilteredTracks { get; } = new();
+    public BulkObservableCollection<Track> FilteredTracks { get; } = new();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSearchFilter))]
@@ -74,12 +77,22 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
             RunOnUi(() => CurrentlyPlayingTrack = track);
         };
 
-        _musicService.TrackLikeChanged += async (_, e) =>
+        _musicService.TrackLikeChanged += OnTrackLikeChanged;
+    }
+
+    private void OnTrackLikeChanged(object? sender, (string TrackId, bool IsLiked) e)
+    {
+        _ = HandleTrackLikeChangedAsync(e.TrackId, e.IsLiked);
+    }
+
+    private async Task HandleTrackLikeChangedAsync(string trackId, bool isLiked)
+    {
+        try
         {
-            if (e.IsLiked)
+            if (isLiked)
             {
                 Track? trackToAdd = null;
-                if (_audioPlayer.CurrentTrack != null && Track.IsSameTrackId(_audioPlayer.CurrentTrack.Id, e.TrackId))
+                if (_audioPlayer.CurrentTrack != null && Track.IsSameTrackId(_audioPlayer.CurrentTrack.Id, trackId))
                 {
                     trackToAdd = _audioPlayer.CurrentTrack;
                 }
@@ -87,7 +100,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 {
                     try
                     {
-                        var fetched = await _musicService.GetTracksAsync(new[] { e.TrackId }).ConfigureAwait(false);
+                        var fetched = await _musicService.GetTracksAsync(new[] { trackId }).ConfigureAwait(false);
                         trackToAdd = fetched.FirstOrDefault();
                     }
                     catch
@@ -99,7 +112,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 {
                     RunOnUi(() =>
                     {
-                        if (!_musicService.IsTrackLiked(e.TrackId)) return;
+                        if (!_musicService.IsTrackLiked(trackId)) return;
 
                         var existing = _allTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackToAdd.Id));
                         if (existing != null)
@@ -132,60 +145,69 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
             {
                 RunOnUi(() =>
                 {
-                    var existing = _allTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, e.TrackId));
+                    var existing = _allTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackId));
                     if (existing != null)
                     {
                         _allTracks.Remove(existing);
                         TotalTrackCount = _allTracks.Count;
                     }
 
-                    var filteredItem = FilteredTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, e.TrackId));
+                    var filteredItem = FilteredTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackId));
                     if (filteredItem != null)
                     {
                         FilteredTracks.Remove(filteredItem);
                     }
                 });
             }
-        };
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[LikedTracksViewModel] TrackLikeChanged error: {ex.Message}");
+        }
     }
-
-    private volatile int _loadGeneration;
 
     [RelayCommand]
     public async Task LoadTracksAsync()
     {
-        int gen = Interlocked.Increment(ref _loadGeneration);
+        int generation = Interlocked.Increment(ref _loadGeneration);
+        var cts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _loadCts, cts);
+        if (oldCts != null) { try { oldCts.Cancel(); } catch { } }
+        var token = cts.Token;
+
+        string? userId = _credentialStorage.GetUserId();
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            var profile = await _musicService.GetAccountStatusAsync();
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+            if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
+            {
+                userId = profile.UserId;
+                _credentialStorage.SaveUserId(userId);
+            }
+            else
+            {
+                SetError("User ID not available. Please log in.");
+                cts.Dispose();
+                return;
+            }
+        }
+
         SetBusy(true);
         ClearError();
 
         try
         {
-            string? userId = _credentialStorage.GetUserId();
-            if (string.IsNullOrWhiteSpace(userId))
-            {
-                var profile = await _musicService.GetAccountStatusAsync();
-                if (gen != _loadGeneration) return;
-                if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
-                {
-                    userId = profile.UserId;
-                    _credentialStorage.SaveUserId(userId);
-                }
-                else
-                {
-                    SetError("User ID not available. Please log in.");
-                    return;
-                }
-            }
-
             var likedIds = await _musicService.GetLikedTrackIdsAsync(userId);
-            if (gen != _loadGeneration) return;
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+
             if (likedIds.Count == 0)
             {
                 RunOnUi(() =>
                 {
-                    if (gen != _loadGeneration) return;
+                    if (generation != _loadGeneration) return;
                     _allTracks.Clear();
-                    FilteredTracks.Clear();
+                    FilteredTracks.ReplaceAll(Array.Empty<Track>());
                     TotalTrackCount = 0;
                     HasLoaded = true;
                 });
@@ -193,11 +215,11 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
             }
 
             var tracks = await _musicService.GetTracksAsync(likedIds);
-            if (gen != _loadGeneration) return;
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             RunOnUi(() =>
             {
-                if (gen != _loadGeneration) return;
+                if (generation != _loadGeneration) return;
                 _allTracks.Clear();
                 _allTracks.AddRange(tracks);
                 TotalTrackCount = _allTracks.Count;
@@ -205,44 +227,82 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 HasLoaded = true;
             });
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex)
         {
-            if (gen == _loadGeneration)
+            if (generation == _loadGeneration)
             {
                 SetError($"Failed to load liked tracks: {ex.Message}");
             }
         }
         finally
         {
-            if (gen == _loadGeneration)
+            if (generation == _loadGeneration)
             {
                 SetBusy(false);
             }
+            cts.Dispose();
         }
     }
 
     partial void OnSearchFilterChanged(string value)
     {
-        RunOnUi(ApplyFilter);
+        var cts = new CancellationTokenSource();
+        var old = Interlocked.Exchange(ref _filterCts, cts);
+        if (old != null) { try { old.Cancel(); } catch { } }
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(180, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+
+                var query = value?.Trim();
+                List<Track> snapshot;
+                lock (_allTracks)
+                {
+                    snapshot = _allTracks.ToList();
+                }
+
+                List<Track> filtered = string.IsNullOrWhiteSpace(query)
+                    ? snapshot
+                    : snapshot.Where(t =>
+                        t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+
+                if (token.IsCancellationRequested) return;
+
+                RunOnUi(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    FilteredTracks.ReplaceAll(filtered);
+                    _playbackCoordinator.Sync(FilteredTracks);
+                });
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                cts.Dispose();
+            }
+        }, token);
     }
 
     private void ApplyFilter()
     {
-        FilteredTracks.Clear();
         var query = SearchFilter?.Trim();
-
         var filtered = string.IsNullOrWhiteSpace(query)
             ? _allTracks
             : _allTracks.Where(t =>
-                (t.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
-                (t.ArtistNames?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
-                (t.AlbumTitle?.Contains(query, StringComparison.OrdinalIgnoreCase) == true));
+                t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        foreach (var track in filtered)
-        {
-            FilteredTracks.Add(track);
-        }
-
+        FilteredTracks.ReplaceAll(filtered);
         _playbackCoordinator.Sync(FilteredTracks);
     }
 

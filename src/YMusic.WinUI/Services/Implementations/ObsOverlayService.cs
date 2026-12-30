@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using YMusic.WinUI.Models;
 using YMusic.WinUI.Services.Interfaces;
 
@@ -20,7 +21,7 @@ public sealed class ObsOverlayService : IObsOverlayService
     private CancellationTokenSource? _cts;
     private readonly List<HttpListenerResponse> _sseClients = new();
     private readonly object _sseLock = new();
-    private readonly SemaphoreSlim _broadcastGate = new(1, 1);
+    private Channel<byte[]>? _broadcastChannel;
 
     private const int MaxSseClients = 16;
     private const long MaxLogSizeBytes = 1024 * 1024;
@@ -76,13 +77,22 @@ public sealed class ObsOverlayService : IObsOverlayService
             try
             {
                 _cts = new CancellationTokenSource();
+                _broadcastChannel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(1)
+                {
+                    FullMode = BoundedChannelFullMode.DropOldest,
+                    SingleReader = true
+                });
                 _listener = new HttpListener();
                 _listener.Prefixes.Add($"http://localhost:{Port}/");
                 _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
                 _listener.Start();
 
                 Log($"OBS Overlay server started on http://localhost:{Port}/");
-                _ = Task.Run(() => ListenLoopAsync(_listener, _cts.Token));
+                var token = _cts.Token;
+                var reader = _broadcastChannel.Reader;
+                _ = Task.Run(() => ListenLoopAsync(_listener, token));
+                _ = Task.Run(() => BroadcastLoopAsync(reader, token));
+                _ = Task.Run(() => KeepaliveLoopAsync(token));
             }
             catch (Exception ex)
             {
@@ -104,6 +114,8 @@ public sealed class ObsOverlayService : IObsOverlayService
             try
             {
                 Log("Stopping OBS Overlay server...");
+                _broadcastChannel?.Writer.TryComplete();
+                _broadcastChannel = null;
                 _cts?.Cancel();
                 _cts?.Dispose();
                 _cts = null;
@@ -223,21 +235,32 @@ public sealed class ObsOverlayService : IObsOverlayService
 
     private void BroadcastState()
     {
-        List<HttpListenerResponse> clientsSnapshot;
+        var channel = _broadcastChannel;
+        if (channel == null) return;
+
         lock (_sseLock)
         {
             if (_sseClients.Count == 0) return;
-            clientsSnapshot = new List<HttpListenerResponse>(_sseClients);
         }
 
         string json = BuildCurrentStateJson();
         byte[] bytes = Encoding.UTF8.GetBytes($"data: {json}\n\n");
+        channel.Writer.TryWrite(bytes);
+    }
 
-        _ = Task.Run(async () =>
+    private async Task BroadcastLoopAsync(ChannelReader<byte[]> reader, CancellationToken ct)
+    {
+        try
         {
-            await _broadcastGate.WaitAsync().ConfigureAwait(false);
-            try
+            await foreach (var bytes in reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
+                List<HttpListenerResponse> clientsSnapshot;
+                lock (_sseLock)
+                {
+                    if (_sseClients.Count == 0) continue;
+                    clientsSnapshot = new List<HttpListenerResponse>(_sseClients);
+                }
+
                 foreach (var response in clientsSnapshot)
                 {
                     try
@@ -256,11 +279,32 @@ public sealed class ObsOverlayService : IObsOverlayService
                     }
                 }
             }
-            finally
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task KeepaliveLoopAsync(CancellationToken ct)
+    {
+        byte[] pingBytes = ": ping\n\n"u8.ToArray();
+        try
+        {
+            while (!ct.IsCancellationRequested)
             {
-                _broadcastGate.Release();
+                await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+                var channel = _broadcastChannel;
+                if (channel == null) continue;
+                bool hasClients;
+                lock (_sseLock)
+                {
+                    hasClients = _sseClients.Count > 0;
+                }
+                if (hasClients)
+                {
+                    channel.Writer.TryWrite(pingBytes);
+                }
             }
-        });
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task ListenLoopAsync(HttpListener listener, CancellationToken ct)
@@ -287,35 +331,35 @@ public sealed class ObsOverlayService : IObsOverlayService
     {
         var request = context.Request;
         var response = context.Response;
-        // CORS headers restricted to localhost origins
-        string? origin = request.Headers["Origin"];
-        if (!string.IsNullOrWhiteSpace(origin) &&
-            Uri.TryCreate(origin, UriKind.Absolute, out var originUri) &&
-            (string.Equals(originUri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(originUri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)))
-        {
-            response.Headers.Add("Access-Control-Allow-Origin", origin);
-            response.Headers.Add("Vary", "Origin");
-        }
-        else
-        {
-            response.Headers.Add("Access-Control-Allow-Origin", $"http://localhost:{Port}");
-        }
-        response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
-        response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
-
-        if (request.HttpMethod.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
-        {
-            response.StatusCode = 204;
-            response.Close();
-            return;
-        }
-
         string path = request.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "";
         if (string.IsNullOrEmpty(path)) path = "/";
 
         try
         {
+            // CORS headers restricted to localhost origins
+            string? origin = request.Headers["Origin"];
+            if (!string.IsNullOrWhiteSpace(origin) &&
+                Uri.TryCreate(origin, UriKind.Absolute, out var originUri) &&
+                (string.Equals(originUri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(originUri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)))
+            {
+                response.Headers.Add("Access-Control-Allow-Origin", origin);
+                response.Headers.Add("Vary", "Origin");
+            }
+            else
+            {
+                response.Headers.Add("Access-Control-Allow-Origin", $"http://localhost:{Port}");
+            }
+            response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
+            response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
+
+            if (request.HttpMethod.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
+            {
+                response.StatusCode = 204;
+                response.Close();
+                return;
+            }
+
             switch (path)
             {
                 case "":
@@ -447,7 +491,6 @@ public sealed class ObsOverlayService : IObsOverlayService
                 _audioPlayer.PositionChanged -= OnPositionChanged;
                 _settingsService.SettingChanged -= OnSettingChanged;
                 Stop();
-                _broadcastGate.Dispose();
             }
             catch (Exception ex)
             {
@@ -1224,7 +1267,11 @@ public sealed class ObsOverlayService : IObsOverlayService
 
         fetchTrack();
         connectSse();
-        setInterval(fetchTrack, 2500);
+        setInterval(() => {
+            if (!evtSource || evtSource.readyState !== EventSource.OPEN) {
+                fetchTrack();
+            }
+        }, 2500);
     </script>
 </body>
 </html>

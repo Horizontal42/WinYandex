@@ -55,6 +55,11 @@ public sealed partial class MarqueeTextControl : UserControl
 
     private Storyboard? _storyboard;
     private bool _isPointerOver;
+    private RectangleGeometry? _clipGeometry;
+    private double _lastWidth = -1;
+    private double _lastHeight = -1;
+    private double _lastOverflow = -1;
+    private long _visibilityCallbackToken;
 
     public MarqueeTextControl()
     {
@@ -79,16 +84,39 @@ public sealed partial class MarqueeTextControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_visibilityCallbackToken == 0)
+        {
+            _visibilityCallbackToken = RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+            {
+                if (Visibility == Visibility.Visible)
+                {
+                    UpdateMarquee();
+                }
+                else
+                {
+                    StopMarqueeAnimation();
+                }
+            });
+        }
         UpdateMarquee();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (_visibilityCallbackToken != 0)
+        {
+            UnregisterPropertyChangedCallback(VisibilityProperty, _visibilityCallbackToken);
+            _visibilityCallbackToken = 0;
+        }
         StopMarqueeAnimation();
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 1.0 && _lastHeight > 0 && Math.Abs(e.NewSize.Height - _lastHeight) < 1.0)
+        {
+            return;
+        }
         UpdateMarquee();
     }
 
@@ -128,20 +156,28 @@ public sealed partial class MarqueeTextControl : UserControl
 
     public void UpdateMarquee()
     {
-        if (!IsLoaded) return;
+        if (!IsLoaded || Visibility != Visibility.Visible) return;
 
         double containerWidth = RootGrid.ActualWidth;
         double containerHeight = RootGrid.ActualHeight;
 
         if (containerWidth <= 0 || containerHeight <= 0) return;
 
-        RootGrid.Clip = new RectangleGeometry
+        if (_clipGeometry == null)
         {
-            Rect = new Rect(0, 0, containerWidth, containerHeight)
-        };
+            _clipGeometry = new RectangleGeometry();
+            RootGrid.Clip = _clipGeometry;
+        }
+        if (Math.Abs(containerWidth - _lastWidth) >= 0.5 || Math.Abs(containerHeight - _lastHeight) >= 0.5)
+        {
+            _clipGeometry.Rect = new Rect(0, 0, containerWidth, containerHeight);
+            _lastWidth = containerWidth;
+            _lastHeight = containerHeight;
+        }
 
         if (string.IsNullOrEmpty(Text))
         {
+            _lastOverflow = 0;
             StopMarqueeAnimation();
             TextTransform.X = 0;
             return;
@@ -153,10 +189,16 @@ public sealed partial class MarqueeTextControl : UserControl
         if (contentWidth > containerWidth + 4)
         {
             double overflow = (contentWidth - containerWidth) + 14;
+            if (_storyboard != null && Math.Abs(overflow - _lastOverflow) < 1.0)
+            {
+                return;
+            }
+            _lastOverflow = overflow;
             StartMarqueeAnimation(overflow);
         }
         else
         {
+            _lastOverflow = 0;
             StopMarqueeAnimation();
             TextTransform.X = 0;
         }

@@ -234,7 +234,9 @@ public sealed partial class ShellWindow : Window
                         AppTitleBar.IsHitTestVisible = false;
                         NowPlayingDrawer.UpdateTitleBarInsets();
                         NowPlayingDrawer.AnimateOpen();
+                        NowPlayingDrawer.UpdateLayout();
                         SetTitleBar(NowPlayingDrawer.TitleBarDragRegion);
+                        NowPlayingDrawer.UpdateDragPassthroughRegions();
                         UpdateTitleBarButtonColors(true);
                     }
                     else
@@ -282,7 +284,29 @@ public sealed partial class ShellWindow : Window
         var trayService = App.GetService<ITrayNotificationService>();
         var settingsService = App.GetService<ISettingsService>();
         trayService.Initialize(this);
-        Activated += (_, _) => trayService.InitializeThumbnailButtons();
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                trayService.InitializeThumbnailButtons();
+            }
+        };
+
+        AppWindow.Changed += (_, args) =>
+        {
+            if ((args.DidPresenterChange || args.DidSizeChange) && ViewModel.PlayerBar.IsNowPlayingDrawerOpen)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (ViewModel.PlayerBar.IsNowPlayingDrawerOpen)
+                    {
+                        NowPlayingDrawer.UpdateTitleBarInsets();
+                        NowPlayingDrawer.UpdateFullscreenIcon();
+                        NowPlayingDrawer.UpdateDragPassthroughRegions();
+                    }
+                });
+            }
+        };
 
         AppWindow.Closing += (sender, args) =>
         {
@@ -317,33 +341,10 @@ public sealed partial class ShellWindow : Window
             }
             catch { }
 
-            try
-            {
-                App.GetService<IAudioPlayerService>()?.SaveCurrentState();
-            }
-            catch { }
-
-            try
-            {
-                trayService.Dispose();
-            }
-            catch { }
-
-            // Dispose Win32-affine GameOverlayService, CustomThemeService, & PinnedNavManager on UI thread
             try { _pinnedNavManager.Dispose(); } catch { }
-            try { App.GetService<IGameOverlayService>()?.Dispose(); } catch { }
-            try { (App.GetService<ICustomThemeService>() as IDisposable)?.Dispose(); } catch { }
-
-            // Dispose audio graph, OBS server, and Discord RPC with bounded wait before exit
             try
             {
-                var cleanupTask = System.Threading.Tasks.Task.Run(() =>
-                {
-                    try { App.GetService<IDiscordRpcService>()?.Dispose(); } catch { }
-                    try { App.GetService<IObsOverlayService>()?.Dispose(); } catch { }
-                    try { App.GetService<IAudioPlayerService>()?.Dispose(); } catch { }
-                });
-                System.Threading.Tasks.Task.WhenAny(cleanupTask, System.Threading.Tasks.Task.Delay(500)).GetAwaiter().GetResult();
+                App.ShutdownServices();
             }
             catch { }
 
@@ -880,7 +881,7 @@ public sealed partial class ShellWindow : Window
 
     private void UpdatePlayerBarVisibility()
     {
-        bool show = ViewModel.IsAuthenticated;
+        bool show = ViewModel.IsAuthenticated && !ViewModel.PlayerBar.IsNowPlayingDrawerOpen;
         BottomPlayerBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -895,6 +896,16 @@ public sealed partial class ShellWindow : Window
         else
         {
             AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+        }
+
+        if (ViewModel.PlayerBar.IsNowPlayingDrawerOpen)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                NowPlayingDrawer.UpdateTitleBarInsets();
+                NowPlayingDrawer.UpdateFullscreenIcon();
+                NowPlayingDrawer.UpdateDragPassthroughRegions();
+            });
         }
     }
 
@@ -933,6 +944,7 @@ public sealed partial class ShellWindow : Window
 
     public void ResetTitleBar()
     {
+        NowPlayingDrawer.ClearDragPassthroughRegions();
         SetTitleBar(AppTitleBar);
         AppTitleBar.Opacity = 1.0;
         AppTitleBar.IsHitTestVisible = true;
@@ -1007,7 +1019,11 @@ public sealed partial class ShellWindow : Window
             {
                 if (!string.IsNullOrEmpty(imagePath) && System.IO.File.Exists(imagePath))
                 {
-                    CustomBackgroundImage.Source = new BitmapImage(new Uri(imagePath));
+                    CustomBackgroundImage.Source = new BitmapImage(new Uri(imagePath))
+                    {
+                        DecodePixelWidth = 1920,
+                        DecodePixelType = DecodePixelType.Logical
+                    };
 
                     double opacity = Math.Clamp(backgroundOpacity, 0.05, 1.0);
                     CustomBackgroundImage.Opacity = opacity;

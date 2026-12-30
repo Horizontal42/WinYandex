@@ -323,24 +323,33 @@ public sealed class GameOverlayService : IGameOverlayService
             _audioPlayer.CurrentTrackChanged -= OnTrackChanged;
             _settingsService.SettingChanged -= OnSettingChanged;
 
-            void CleanupUi()
+            if (_mainWindowHandle != IntPtr.Zero)
+            {
+                UnregisterHotkeys(_mainWindowHandle);
+                RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
+            }
+
+            if (App.MainDispatcherQueue?.HasThreadAccess == true)
             {
                 try
                 {
-                    if (_mainWindowHandle != IntPtr.Zero)
-                    {
-                        UnregisterHotkeys(_mainWindowHandle);
-                        RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
-                    }
                     _overlayWindow?.Close();
                     _overlayWindow = null;
                 }
                 catch { }
             }
-
-            var dq = App.MainDispatcherQueue;
-            if (dq != null && !dq.HasThreadAccess) dq.TryEnqueue(CleanupUi);
-            else CleanupUi();
+            else
+            {
+                App.MainDispatcherQueue?.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        _overlayWindow?.Close();
+                        _overlayWindow = null;
+                    }
+                    catch { }
+                });
+            }
         }
         catch (Exception ex)
         {

@@ -143,13 +143,11 @@
                     </StackPanel>
 
                     <!-- Cards -->
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout Orientation="Horizontal" ItemsStretch="None" MinRowSpacing="0" MinColumnSpacing="0" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Playlist">
                                 <Button Click="PlaylistCard_Click"
                                         Tag="{x:Bind}"
@@ -215,7 +213,7 @@
                                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                                   HorizontalAlignment="Center"
                                                                   VerticalAlignment="Center" />
-                                                        <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}}"
+                                                        <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=180}"
                                                                Stretch="UniformToFill" />
                                                     </Grid>
                                                 </Border>
@@ -229,8 +227,8 @@
                                                         Background="{ThemeResource AccentFillColorDefaultBrush}"
                                                         Visibility="{x:Bind IsPinned, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                                     <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <FontIcon Glyph="&#xE840;" FontSize="10" Foreground="Black" />
-                                                        <TextBlock Text="{x:Bind PinnedBadgeText, Mode=OneWay}" FontSize="10" FontWeight="Bold" Foreground="Black" />
+                                                        <FontIcon Glyph="&#xE840;" FontSize="10" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                                        <TextBlock Text="{x:Bind PinnedBadgeText, Mode=OneWay}" FontSize="10" FontWeight="Bold" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                                                     </StackPanel>
                                                 </Border>
 
@@ -289,8 +287,8 @@
                                     </Border>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                 </Grid>
             </ScrollViewer>
 
@@ -324,13 +322,11 @@
                     </StackPanel>
 
                     <!-- Album Cards -->
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.LikedAlbums, Mode=OneWay}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.LikedAlbums, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout Orientation="Horizontal" ItemsStretch="None" MinRowSpacing="0" MinColumnSpacing="0" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Album">
                                 <Button Click="AlbumCard_Click"
                                         Tag="{x:Bind}"
@@ -475,8 +471,8 @@
                                     </Border>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                 </Grid>
             </ScrollViewer>
         </Grid>
@@ -747,14 +743,7 @@
                 </ListView.ItemContainerStyle>
                 <ListView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsStackPanel>
-                            <ItemsStackPanel.ChildrenTransitions>
-                                <TransitionCollection>
-                                    <EntranceThemeTransition IsStaggeringEnabled="True" FromVerticalOffset="8" />
-                                    <AddDeleteThemeTransition />
-                                </TransitionCollection>
-                            </ItemsStackPanel.ChildrenTransitions>
-                        </ItemsStackPanel>
+                        <ItemsStackPanel />
                     </ItemsPanelTemplate>
                 </ListView.ItemsPanel>
                 <ListView.ItemTemplate>
@@ -799,7 +788,7 @@
                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                   HorizontalAlignment="Center"
                                                   VerticalAlignment="Center" />
-                                        <Image Source="{x:Bind ThumbnailUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                        <Image Source="{x:Bind ThumbnailUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}" Stretch="UniformToFill" />
 
                                         <!-- Equalizer Overlay -->
                                         <Grid Visibility="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -814,9 +803,9 @@
 
                                 <!-- Title & Artist -->
                                 <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                    <Grid VerticalAlignment="Center">
+                                    <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                            <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
@@ -978,9 +967,10 @@
         <Grid Background="#99000000"
               Canvas.ZIndex="50"
               Visibility="{x:Bind ViewModel.IsImportDialogOpen, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-            <Border Width="520"
+            <Border MaxWidth="520"
+                    HorizontalAlignment="Stretch"
+                    Margin="24"
                     VerticalAlignment="Center"
-                    HorizontalAlignment="Center"
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -1071,9 +1061,10 @@
         <Grid Background="#80000000"
               Canvas.ZIndex="50"
               Visibility="{x:Bind ViewModel.IsCreatePlaylistDialogOpen, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-            <Border Width="480"
+            <Border MaxWidth="480"
+                    HorizontalAlignment="Stretch"
+                    Margin="24"
                     VerticalAlignment="Center"
-                    HorizontalAlignment="Center"
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -1141,9 +1132,10 @@
         <Grid Background="#80000000"
               Canvas.ZIndex="50"
               Visibility="{x:Bind ViewModel.IsEditPlaylistDialogOpen, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-            <Border Width="480"
+            <Border MaxWidth="480"
+                    HorizontalAlignment="Stretch"
+                    Margin="24"
                     VerticalAlignment="Center"
-                    HorizontalAlignment="Center"
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -1206,9 +1198,10 @@
         <Grid Background="#80000000"
               Canvas.ZIndex="50"
               Visibility="{x:Bind ViewModel.IsDeletePlaylistDialogOpen, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-            <Border Width="440"
+            <Border MaxWidth="440"
+                    HorizontalAlignment="Stretch"
+                    Margin="24"
                     VerticalAlignment="Center"
-                    HorizontalAlignment="Center"
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"

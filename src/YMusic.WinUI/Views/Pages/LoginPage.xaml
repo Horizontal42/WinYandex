@@ -12,12 +12,14 @@
 
     <Grid>
         <!-- 1. Standard Login View Card -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Border x:Name="LoginCard"
-                Width="480"
+                MaxWidth="480"
+                HorizontalAlignment="Stretch"
+                Margin="24"
                 Padding="36"
                 CornerRadius="16"
                 VerticalAlignment="Center"
-                HorizontalAlignment="Center"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1">
@@ -153,7 +155,7 @@
                             Padding="16,14">
                         <StackPanel Spacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                <ProgressRing IsActive="True" Width="22" Height="22" />
+                                <ProgressRing x:Name="BrowserWaitingProgressRing" IsActive="False" Width="22" Height="22" />
                                 <TextBlock Text="Ожидание подтверждения в браузере..."
                                            FontSize="14"
                                            FontWeight="SemiBold"
@@ -244,6 +246,7 @@
                               HorizontalAlignment="Center" />
             </StackPanel>
         </Border>
+        </ScrollViewer>
 
         <!-- 2. Embedded WebView2 OAuth Overlay (With Security Trust Bar) -->
         <Grid x:Name="OAuthOverlay"
@@ -286,11 +289,11 @@
                         BorderThickness="1"
                         CornerRadius="16"
                         Padding="14,4"
-                        Margin="0,0,80,0">
+                        Margin="12,0,12,0">
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <FontIcon Glyph="&#xE72E;" FontSize="13" Foreground="#2ECC71" VerticalAlignment="Center" />
                         <TextBlock Text="oauth.yandex.ru" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <TextBlock Text="• Защищённое соединение Яндекс ID" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="• Защищённое соединение Яндекс ID" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -304,7 +307,7 @@
                           NavigationCompleted="OAuthWebView_NavigationCompleted" />
 
                 <ProgressRing x:Name="WebViewProgressRing"
-                              IsActive="True"
+                              IsActive="False"
                               Width="44"
                               Height="44"
                               HorizontalAlignment="Center"

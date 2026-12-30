@@ -74,4 +74,5 @@ public interface ISettingsService
     event EventHandler<string>? SettingChanged;
 
     void Save();
+    void Flush();
 }

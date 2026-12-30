@@ -25,6 +25,7 @@ public sealed class CredentialStorageService : ICredentialStorageService
 
     private string? _cachedToken;
     private string? _cachedUserId;
+    private bool _hasLoadedInitialCredentials;
 
     private readonly string _localSessionPath;
     private readonly string _roamingSessionPath;
@@ -276,6 +277,12 @@ public sealed class CredentialStorageService : ICredentialStorageService
                 return _cachedToken;
             }
 
+            if (_hasLoadedInitialCredentials)
+            {
+                return null;
+            }
+
+            _hasLoadedInitialCredentials = true;
             LoadInitialCredentials();
             return _cachedToken;
         }

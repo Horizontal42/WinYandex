@@ -54,6 +54,7 @@ public sealed partial class LoginPage : Page
         ViewModel.ClearError();
         InitialLoginPanel.Visibility = Visibility.Collapsed;
         BrowserWaitingPanel.Visibility = Visibility.Visible;
+        BrowserWaitingProgressRing.IsActive = true;
 
         OpenBrowser();
         StartClipboardListener();
@@ -82,6 +83,7 @@ public sealed partial class LoginPage : Page
     private void CancelBrowserAuthButton_Click(object sender, RoutedEventArgs e)
     {
         StopClipboardListener();
+        BrowserWaitingProgressRing.IsActive = false;
         BrowserWaitingPanel.Visibility = Visibility.Collapsed;
         InitialLoginPanel.Visibility = Visibility.Visible;
     }
@@ -209,6 +211,7 @@ public sealed partial class LoginPage : Page
     private void CancelOAuthButton_Click(object sender, RoutedEventArgs e)
     {
         _isEmbeddedOAuthCancelled = true;
+        WebViewProgressRing.IsActive = false;
         OAuthOverlay.Visibility = Visibility.Collapsed;
         try
         {

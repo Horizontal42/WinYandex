@@ -13,6 +13,8 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
     private readonly IAudioCacheService _audioCacheService;
     private readonly List<WeakReference<IEnumerable<Track>>> _trackedCollections = new();
     private readonly object _lock = new();
+    private int _pendingPlaybackUpdate;
+    private int _pendingFullUpdate;
 
     public TrackPlaybackCoordinator(
         IAudioPlayerService audioPlayer,
@@ -224,13 +226,37 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
 
     private void UpdateAll()
     {
-        Sync();
+        if (Interlocked.CompareExchange(ref _pendingFullUpdate, 1, 0) != 0)
+        {
+            return;
+        }
+
+        var dispatcher = App.MainDispatcherQueue;
+        void Run()
+        {
+            Interlocked.Exchange(ref _pendingFullUpdate, 0);
+            Sync();
+        }
+        if (dispatcher != null && !dispatcher.HasThreadAccess)
+        {
+            dispatcher.TryEnqueue(Run);
+        }
+        else
+        {
+            Run();
+        }
     }
 
     private void UpdatePlaybackOnly()
     {
+        if (Interlocked.CompareExchange(ref _pendingPlaybackUpdate, 1, 0) != 0)
+        {
+            return;
+        }
+
         void Execute()
         {
+            Interlocked.Exchange(ref _pendingPlaybackUpdate, 0);
             string? currentId = _audioPlayer.CurrentTrack?.Id;
             bool isPlaying = _audioPlayer.IsPlaying;
 
@@ -247,7 +273,7 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
 
             foreach (var col in active)
             {
-                foreach (var track in col.ToList())
+                foreach (var track in col)
                 {
                     bool isCurrent = Track.IsSameTrackId(track.Id, currentId);
                     if (track.IsCurrent != isCurrent)

@@ -13,11 +13,12 @@ namespace YMusic.WinUI.Views.Pages;
 
 public sealed partial class SearchPage : Page
 {
-    public SearchViewModel ViewModel => App.GetService<SearchViewModel>();
+    public SearchViewModel ViewModel { get; }
 
     public SearchPage()
     {
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
+        ViewModel = App.GetService<SearchViewModel>();
         InitializeComponent();
     }
 

@@ -12,12 +12,13 @@
     xmlns:vm="using:YMusic.WinUI.ViewModels"
     mc:Ignorable="d">
 
-    <Page.Resources>
-        <converters:StringToImageSourceConverter x:Key="StringToImageSourceConverter" />
-    </Page.Resources>
-
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Padding="32,24,32,32" Spacing="24">
+    <ListView ItemsSource="{x:Bind ViewModel.UpcomingTracks, Mode=OneWay}"
+              SelectionMode="None"
+              IsItemClickEnabled="True"
+              ItemClick="UpcomingTracks_ItemClick"
+              Padding="32,24,32,32">
+        <ListView.Header>
+            <StackPanel Spacing="24" Margin="0,0,0,12">
 
             <!-- 1. HERO WAVE CARD -->
             <Border CornerRadius="18"
@@ -142,23 +143,19 @@
                 </ItemsControl>
             </StackPanel>
 
-            <!-- 3. UPCOMING TRACKS IN WAVE -->
-            <StackPanel Spacing="12"
-                        Visibility="{x:Bind ViewModel.IsWaveActiveState, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                <TextBlock Text="{x:Bind ViewModel.UpNextTitle, Mode=OneWay}"
-                           FontSize="18"
-                           FontWeight="SemiBold" />
-
-                <ListView ItemsSource="{x:Bind ViewModel.UpcomingTracks, Mode=OneWay}"
-                          SelectionMode="None"
-                          IsItemClickEnabled="True"
-                          ItemClick="UpcomingTracks_ItemClick">
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem" BasedOn="{StaticResource TrackRowListViewItemStyle}">
-                            <Setter Property="MinHeight" Value="52" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
-                    <ListView.ItemTemplate>
+            <!-- 3. UPCOMING TRACKS IN WAVE HEADER -->
+            <TextBlock Text="{x:Bind ViewModel.UpNextTitle, Mode=OneWay}"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       Visibility="{x:Bind ViewModel.IsWaveActiveState, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+        </StackPanel>
+        </ListView.Header>
+        <ListView.ItemContainerStyle>
+            <Style TargetType="ListViewItem" BasedOn="{StaticResource TrackRowListViewItemStyle}">
+                <Setter Property="MinHeight" Value="52" />
+            </Style>
+        </ListView.ItemContainerStyle>
+        <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:Track">
                             <Border CornerRadius="8"
                                     helpers:TrackMenuHelper.Track="{x:Bind}"
@@ -194,7 +191,7 @@
                                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                       HorizontalAlignment="Center"
                                                       VerticalAlignment="Center" />
-                                            <Image Source="{x:Bind ThumbnailUrl, Converter={StaticResource StringToImageSourceConverter}}"
+                                            <Image Source="{x:Bind ThumbnailUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}"
                                                    Stretch="UniformToFill" />
 
                                             <!-- Equalizer Overlay -->
@@ -209,9 +206,9 @@
                                     </Border>
 
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
-                                        <Grid VerticalAlignment="Center">
+                                        <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
@@ -266,9 +263,6 @@
                                 </Grid>
                             </Border>
                         </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+        </ListView.ItemTemplate>
+    </ListView>
 </Page>

@@ -151,8 +151,6 @@ public sealed class LocalizationService : ILocalizationService
             }
             catch { }
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentLanguage)));
         }
 
         var dq = App.MainDispatcherQueue;

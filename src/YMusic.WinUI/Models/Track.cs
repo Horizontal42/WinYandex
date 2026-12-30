@@ -10,6 +10,7 @@ public sealed partial class Track : ObservableObject
 {
     [ObservableProperty]
     [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(IsCurrentTrack))]
     private bool _isCurrent;
 
     [ObservableProperty]
@@ -105,6 +106,9 @@ public sealed partial class Track : ObservableObject
 
     [ObservableProperty]
     [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(Available))]
+    [NotifyPropertyChangedFor(nameof(TrackOpacity))]
+    [NotifyPropertyChangedFor(nameof(IsDimmed))]
     private bool _isReplaced;
 
     [ObservableProperty]
@@ -149,7 +153,6 @@ public sealed partial class Track : ObservableObject
             {
                 _id = value;
                 RefreshReplacedStatus();
-                RefreshCachedStatus();
             }
         }
     }
@@ -198,8 +201,22 @@ public sealed partial class Track : ObservableObject
         }
     }
 
+    private string _title = string.Empty;
+
     [JsonPropertyName("title")]
-    public string Title { get; set; } = string.Empty;
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            if (_title != value)
+            {
+                _title = value;
+                OnPropertyChanged(nameof(Title));
+                OnPropertyChanged(nameof(FullTitle));
+            }
+        }
+    }
 
     [JsonPropertyName("version")]
     public string? Version { get; set; }
@@ -242,8 +259,19 @@ public sealed partial class Track : ObservableObject
     [property: JsonPropertyName("durationMs")]
     private long _durationMs;
 
+    private List<Artist> _artists = new();
+    private string? _cachedArtistNames;
+
     [JsonPropertyName("artists")]
-    public List<Artist> Artists { get; set; } = new();
+    public List<Artist> Artists
+    {
+        get => _artists;
+        set
+        {
+            _artists = value ?? new();
+            _cachedArtistNames = null;
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AlbumTitle))]
@@ -267,9 +295,9 @@ public sealed partial class Track : ObservableObject
     public string FullTitle => string.IsNullOrWhiteSpace(Version) ? Title : $"{Title} ({Version})";
 
     [JsonIgnore]
-    public string ArtistNames => Artists.Count > 0
+    public string ArtistNames => _cachedArtistNames ??= (Artists.Count > 0
         ? string.Join(", ", Artists.Select(a => a.Name))
-        : "Unknown Artist";
+        : "Unknown Artist");
 
     [JsonIgnore]
     public string AlbumTitle => Albums.Count > 0
@@ -404,9 +432,15 @@ public sealed partial class Track : ObservableObject
         if (string.Equals(id1, id2, StringComparison.OrdinalIgnoreCase))
             return true;
 
-        string clean1 = id1.Split(':')[0];
-        string clean2 = id2.Split(':')[0];
-        return string.Equals(clean1, clean2, StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> s1 = id1.AsSpan();
+        int colon1 = s1.IndexOf(':');
+        if (colon1 >= 0) s1 = s1[..colon1];
+
+        ReadOnlySpan<char> s2 = id2.AsSpan();
+        int colon2 = s2.IndexOf(':');
+        if (colon2 >= 0) s2 = s2[..colon2];
+
+        return s1.Equals(s2, StringComparison.OrdinalIgnoreCase);
     }
 }
 

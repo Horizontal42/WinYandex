@@ -23,19 +23,22 @@ public sealed partial class GameOverlayWindow : Window
 
     private bool _isCardVisible;
     private Storyboard? _fadeStoryboard;
+    private Storyboard? _pulseStoryboard;
+    private string? _lastCoverUrl;
+    private Windows.Graphics.RectInt32 _lastWindowRect;
 
     private const int OverlayWidth = 370;
     private const int OverlayHeight = 88;
     private const int ScreenMargin = 20;
 
-    private static readonly int[][] EqPatterns = new[]
+    private static readonly double[][] EqPatterns = new[]
     {
-        new[] { 14, 6, 12 },
-        new[] { 8, 14, 6 },
-        new[] { 12, 8, 14 },
-        new[] { 6, 12, 8 },
-        new[] { 15, 10, 5 },
-        new[] { 10, 15, 11 }
+        new[] { 0.93, 0.40, 0.80 },
+        new[] { 0.53, 0.93, 0.40 },
+        new[] { 0.80, 0.53, 0.93 },
+        new[] { 0.40, 0.80, 0.53 },
+        new[] { 1.00, 0.67, 0.33 },
+        new[] { 0.67, 1.00, 0.73 }
     };
 
     public GameOverlayWindow(ISettingsService settingsService)
@@ -71,11 +74,11 @@ public sealed partial class GameOverlayWindow : Window
         {
             _eqStep = (_eqStep + 1) % EqPatterns.Length;
             var pat = EqPatterns[_eqStep];
-            if (Bar1 != null && Bar2 != null && Bar3 != null)
+            if (Bar1Scale != null && Bar2Scale != null && Bar3Scale != null)
             {
-                Bar1.Height = pat[0];
-                Bar2.Height = pat[1];
-                Bar3.Height = pat[2];
+                Bar1Scale.ScaleY = pat[0];
+                Bar2Scale.ScaleY = pat[1];
+                Bar3Scale.ScaleY = pat[2];
             }
         };
 
@@ -94,6 +97,7 @@ public sealed partial class GameOverlayWindow : Window
                 _hideTimer.Stop();
                 _eqTimer.Stop();
                 _fadeStoryboard?.Stop();
+                _pulseStoryboard?.Stop();
                 if (_hWnd != IntPtr.Zero && _subclassDelegate != null)
                 {
                     RemoveWindowSubclass(_hWnd, _subclassDelegate, (UIntPtr)101);
@@ -122,23 +126,28 @@ public sealed partial class GameOverlayWindow : Window
                         : (isEn ? "Unknown Artist" : "Неизвестный исполнитель");
 
                     string? coverUrl = track.CoverUrl;
-                    if (!string.IsNullOrWhiteSpace(coverUrl) && Uri.TryCreate(coverUrl, UriKind.Absolute, out var uri))
+                    if (!string.Equals(_lastCoverUrl, coverUrl, StringComparison.Ordinal))
                     {
-                        CoverImage.Source = new BitmapImage(uri)
+                        _lastCoverUrl = coverUrl;
+                        if (!string.IsNullOrWhiteSpace(coverUrl) && Uri.TryCreate(coverUrl, UriKind.Absolute, out var uri))
                         {
-                            DecodePixelWidth = 132,
-                            DecodePixelHeight = 132
-                        };
-                    }
-                    else
-                    {
-                        CoverImage.Source = null;
+                            CoverImage.Source = new BitmapImage(uri)
+                            {
+                                DecodePixelWidth = 128,
+                                DecodePixelHeight = 128
+                            };
+                        }
+                        else
+                        {
+                            CoverImage.Source = null;
+                        }
                     }
                 }
                 else
                 {
                     TitleText.Text = isEn ? "No track selected" : "Трек не выбран";
                     ArtistText.Text = isEn ? "Waiting for playback" : "Ожидание воспроизведения";
+                    _lastCoverUrl = null;
                     CoverImage.Source = null;
                 }
 
@@ -188,6 +197,8 @@ public sealed partial class GameOverlayWindow : Window
         {
             try
             {
+                _hideTimer.Stop();
+                _eqTimer.Stop();
                 PlayExitAnimation(() =>
                 {
                     ShowWindow(_hWnd, SW_HIDE);
@@ -274,6 +285,7 @@ public sealed partial class GameOverlayWindow : Window
 
     private void PlayUpdatePulse()
     {
+        _pulseStoryboard?.Stop();
         var sb = new Storyboard();
         var pulse = new DoubleAnimation
         {
@@ -285,6 +297,7 @@ public sealed partial class GameOverlayWindow : Window
         Storyboard.SetTarget(pulse, ActionBadgeText);
         Storyboard.SetTargetProperty(pulse, "Opacity");
         sb.Children.Add(pulse);
+        _pulseStoryboard = sb;
         sb.Begin();
     }
 
@@ -321,7 +334,13 @@ public sealed partial class GameOverlayWindow : Window
                 _ => workArea.Y + (int)(ScreenMargin * scale)
             };
 
-            AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, physWidth, physHeight));
+            var targetRect = new Windows.Graphics.RectInt32(x, y, physWidth, physHeight);
+            if (_lastWindowRect.X != targetRect.X || _lastWindowRect.Y != targetRect.Y ||
+                _lastWindowRect.Width != targetRect.Width || _lastWindowRect.Height != targetRect.Height)
+            {
+                _lastWindowRect = targetRect;
+                AppWindow.MoveAndResize(targetRect);
+            }
         }
         catch (Exception ex)
         {
@@ -361,9 +380,10 @@ public sealed partial class GameOverlayWindow : Window
             const long WS_EX_NOACTIVATE = 0x08000000L;
             const long WS_EX_TOPMOST = 0x00000008L;
             const long WS_EX_TRANSPARENT = 0x00000020L;
+            const long WS_EX_LAYERED = 0x00080000L;
 
             IntPtr curEx = GetWindowLongPtrUniversal(_hWnd, GWL_EXSTYLE);
-            long newEx = curEx.ToInt64() | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT;
+            long newEx = curEx.ToInt64() | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED;
             SetWindowLongPtrUniversal(_hWnd, GWL_EXSTYLE, new IntPtr(newEx));
 
             SetWindowPos(_hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);

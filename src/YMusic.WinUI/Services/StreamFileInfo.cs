@@ -11,6 +11,7 @@ internal static class StreamFileInfo
     // The signing key and client header must match.
     internal const string Client = "YandexMusicDesktopAppWindows/5.95.0";
     private const string SignKey = "kzqU4XhfCaY6B6JTHODeq5";
+    private static readonly byte[] SignKeyBytes = Encoding.UTF8.GetBytes(SignKey);
 
     internal static string CreateQuery(string trackId, AudioQualityPreference preference, long timestamp)
     {
@@ -24,7 +25,7 @@ internal static class StreamFileInfo
         };
         string ts = timestamp.ToString(CultureInfo.InvariantCulture);
         string message = ts + trackId + quality + codecs.Replace(",", "") + transport;
-        byte[] hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(SignKey), Encoding.UTF8.GetBytes(message));
+        byte[] hash = HMACSHA256.HashData(SignKeyBytes, Encoding.UTF8.GetBytes(message));
         string sign = Convert.ToBase64String(hash).TrimEnd('=');
         return $"ts={ts}&trackId={Uri.EscapeDataString(trackId)}&quality={quality}" +
             $"&codecs={Uri.EscapeDataString(codecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";

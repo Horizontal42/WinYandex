@@ -1,10 +1,9 @@
 #nullable enable
 
+using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace YMusic.WinUI.Helpers;
 
@@ -23,77 +22,52 @@ public static class CursorHelper
     public static bool GetUseHandCursor(DependencyObject obj) => (bool)obj.GetValue(UseHandCursorProperty);
     public static void SetUseHandCursor(DependencyObject obj, bool value) => obj.SetValue(UseHandCursorProperty, value);
 
-    private static readonly PropertyInfo? ProtectedCursorPropertyInfo =
-        typeof(UIElement).GetProperty("ProtectedCursor", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    private static readonly Action<UIElement, InputCursor?>? ProtectedCursorSetter = BuildProtectedCursorSetter();
+
+    private static Action<UIElement, InputCursor?>? BuildProtectedCursorSetter()
+    {
+        try
+        {
+            var prop = typeof(UIElement).GetProperty(
+                "ProtectedCursor",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            var setMethod = prop?.SetMethod;
+            if (setMethod == null) return null;
+
+            try
+            {
+                return (Action<UIElement, InputCursor?>)Delegate.CreateDelegate(
+                    typeof(Action<UIElement, InputCursor?>), setMethod);
+            }
+            catch
+            {
+                var targetParam = Expression.Parameter(typeof(UIElement), "target");
+                var valueParam = Expression.Parameter(typeof(InputCursor), "value");
+                var call = Expression.Call(targetParam, setMethod, valueParam);
+                return Expression.Lambda<Action<UIElement, InputCursor?>>(call, targetParam, valueParam).Compile();
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static void OnUseHandCursorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not UIElement element) return;
-        bool useHand = e.NewValue is true;
-
-        SetCursor(element, useHand);
-
-        if (element is FrameworkElement fe)
-        {
-            if (useHand)
-            {
-                fe.Loaded -= OnElementLoaded;
-                fe.Loaded += OnElementLoaded;
-                if (fe.IsLoaded)
-                {
-                    ApplyCursorDeep(fe);
-                }
-            }
-            else
-            {
-                fe.Loaded -= OnElementLoaded;
-            }
-        }
-    }
-
-    private static void OnElementLoaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement fe && GetUseHandCursor(fe))
-        {
-            ApplyCursorDeep(fe);
-        }
+        SetCursor(element, e.NewValue is true ? HandCursor : null);
     }
 
     public static void SetCursor(UIElement element, InputCursor? cursor)
     {
         try
         {
-            ProtectedCursorPropertyInfo?.SetValue(element, cursor);
+            ProtectedCursorSetter?.Invoke(element, cursor);
         }
         catch
         {
             // Fallback if platform cursor API not supported
-        }
-    }
-
-    private static void SetCursor(UIElement element, bool useHand)
-    {
-        SetCursor(element, useHand ? HandCursor : null);
-    }
-
-    private static void ApplyCursorDeep(DependencyObject parent)
-    {
-        if (parent is UIElement ui)
-        {
-            SetCursor(ui, true);
-        }
-
-        if (parent is ContentControl cc && cc.Content is UIElement contentUI)
-        {
-            SetCursor(contentUI, true);
-            ApplyCursorDeep(contentUI);
-        }
-
-        int count = VisualTreeHelper.GetChildrenCount(parent);
-        for (int i = 0; i < count; i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            ApplyCursorDeep(child);
         }
     }
 }

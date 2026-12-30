@@ -184,7 +184,7 @@ public sealed class SloplessService : ISloplessService, IDisposable
                         if (found != null && found.Score.HasValue)
                         {
                             var hitDto = new ApiTrackDto { Id = cleanTrackId, Score = found.Score.Value };
-                            _cache[cacheKey] = new CacheEntry(hitDto, DateTime.UtcNow.Add(CacheTtlSuccess));
+                            SetCacheEntry(cacheKey, new CacheEntry(hitDto, DateTime.UtcNow.Add(CacheTtlSuccess)));
                             return new SloplessTrackResult { IsAi = found.Score.Value > AiScoreThreshold, Score = found.Score.Value };
                         }
                     }
@@ -195,7 +195,7 @@ public sealed class SloplessService : ISloplessService, IDisposable
             if (hadCachedArtist)
             {
                 var cleanDto = new ApiTrackDto { Id = cleanTrackId, Score = 0 };
-                _cache[cacheKey] = new CacheEntry(cleanDto, DateTime.UtcNow.Add(CacheTtlSuccess));
+                SetCacheEntry(cacheKey, new CacheEntry(cleanDto, DateTime.UtcNow.Add(CacheTtlSuccess)));
                 return new SloplessTrackResult { IsAi = false, Score = 0 };
             }
         }
@@ -245,8 +245,8 @@ public sealed class SloplessService : ISloplessService, IDisposable
                     string tKey = $"track_{item.Id}";
                     if (!_cache.ContainsKey(tKey))
                     {
-                        var trackDto = new ApiTrackDto { Id = item.Id, Score = item.Score.Value };
-                        _cache[tKey] = new CacheEntry(trackDto, DateTime.UtcNow.Add(CacheTtlSuccess));
+                    var trackDto = new ApiTrackDto { Id = item.Id, Score = item.Score.Value };
+                    SetCacheEntry(tKey, new CacheEntry(trackDto, DateTime.UtcNow.Add(CacheTtlSuccess)));
                     }
                 }
             }

@@ -15,9 +15,6 @@
     mc:Ignorable="d">
 
     <Grid x:Name="RootDrawerGrid" Background="#0A0A0E">
-        <Grid.RenderTransform>
-            <TranslateTransform x:Name="DrawerTranslateTransform" Y="0" />
-        </Grid.RenderTransform>
 
         <!-- 1. Ambient Background Layer (Apple Music / Yandex Music liquid glow) -->
         <Grid IsHitTestVisible="False">
@@ -80,9 +77,7 @@
                   x:Name="HeaderBarGrid"
                   Margin="0,0,140,0"
                   Padding="20,0,8,0"
-                  Background="Transparent"
-                  PointerPressed="HeaderBarGrid_PointerPressed"
-                  DoubleTapped="HeaderBarGrid_DoubleTapped">
+                  Background="Transparent">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -90,7 +85,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Left: Collapse Button & Header Title -->
-                <StackPanel Grid.Column="0"
+                <StackPanel x:Name="HeaderLeftInteractivePanel"
+                            Grid.Column="0"
                             Orientation="Horizontal"
                             Spacing="12"
                             VerticalAlignment="Center">
@@ -124,7 +120,8 @@
                 </StackPanel>
 
                 <!-- Center: "Sync lyrics" floating button when user scrolled away -->
-                <StackPanel Grid.Column="1"
+                <StackPanel x:Name="HeaderCenterSyncPanel"
+                            Grid.Column="1"
                             Orientation="Horizontal"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
@@ -144,7 +141,8 @@
                 </StackPanel>
 
                 <!-- Right: Action Buttons (Album, Fullscreen, Collapse) - placed before the 140px window caption buttons area -->
-                <StackPanel Grid.Column="2"
+                <StackPanel x:Name="HeaderRightInteractivePanel"
+                            Grid.Column="2"
                             Orientation="Horizontal"
                             Spacing="8"
                             VerticalAlignment="Center">
@@ -188,6 +186,9 @@
 
             <!-- Main Content Area: Left HD Cover & Player, Right Karaoke Lyrics -->
             <Grid Grid.Row="1" Margin="32,16,32,24">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="DrawerTranslateTransform" Y="0" />
+                </Grid.RenderTransform>
                 <Grid.ColumnDefinitions>
                     <!-- Left: HD Cover, Track Details & Controls -->
                     <ColumnDefinition Width="Auto" MinWidth="380" MaxWidth="580" />
@@ -589,6 +590,7 @@
                                     Maximum="{x:Bind ViewModel.DurationSeconds, Mode=OneWay}"
                                     Value="{x:Bind ViewModel.PositionSeconds, Mode=OneWay}"
                                     ThumbToolTipValueConverter="{StaticResource SecondsToTimeConverter}"
+                                    PreviewKeyDown="SeekSlider_PreviewKeyDown"
                                     VerticalAlignment="Center" />
                             <Grid Margin="2,0,2,0">
                                 <TextBlock Text="{x:Bind ViewModel.FormattedPosition, Mode=OneWay}"

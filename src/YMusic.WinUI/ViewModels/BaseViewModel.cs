@@ -8,9 +8,10 @@ using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI.ViewModels;
 
-public abstract partial class BaseViewModel : ObservableObject
+public abstract partial class BaseViewModel : ObservableObject, IDisposable
 {
     private DispatcherQueue? _dispatcherQueue;
+    private bool _disposed;
 
     public ILocalizationService? Loc => App.Services != null ? App.Loc : null;
 
@@ -32,6 +33,26 @@ public abstract partial class BaseViewModel : ObservableObject
 
     protected virtual void OnLanguageChanged()
     {
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            try
+            {
+                CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default.UnregisterAll(this);
+            }
+            catch { }
+        }
     }
 
     protected DispatcherQueue GetDispatcherQueue()

@@ -24,6 +24,7 @@ public sealed class PinnedNavManager : IDisposable
         public CompositeTransform Transform { get; set; } = null!;
         public double CurrentTargetShiftY { get; set; }
         public Storyboard? ActiveStoryboard { get; set; }
+        public long IsSelectedCallbackToken { get; set; }
     }
 
     private readonly NavigationView _navView;
@@ -34,6 +35,13 @@ public sealed class PinnedNavManager : IDisposable
 
     private readonly List<object> _pinnedNavItems = new();
     private readonly List<PinnedItemHolder> _pinnedHolders = new();
+    private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage> _coverCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private PointerEventHandler? _cardPointerPressedHandler;
+    private PointerEventHandler? _cardPointerMovedHandler;
+    private PointerEventHandler? _cardPointerReleasedHandler;
+    private PointerEventHandler? _cardPointerCaptureLostHandler;
+    private PointerEventHandler? _cardPointerCanceledHandler;
 
     private ScrollViewer? _navScrollViewer;
     private DispatcherQueueTimer? _autoScrollTimer;
@@ -95,13 +103,84 @@ public sealed class PinnedNavManager : IDisposable
     private void NavView_PaneOpened(NavigationView sender, object args)
     {
         _navScrollViewer = null;
-        RefreshPinnedMenuItems();
+        UpdatePinnedItemsPaneState(true);
     }
 
     private void NavView_PaneClosed(NavigationView sender, object args)
     {
         _navScrollViewer = null;
-        RefreshPinnedMenuItems();
+        UpdatePinnedItemsPaneState(false);
+    }
+
+    private void UpdatePinnedItemsPaneState(bool isExpanded)
+    {
+        if (_pinnedHolders.Count == 0) return;
+
+        foreach (var holder in _pinnedHolders)
+        {
+            if (isExpanded)
+            {
+                holder.NavItem.Icon = null;
+                holder.NavItem.Content = holder.ContentGrid;
+            }
+            else
+            {
+                holder.NavItem.Content = null;
+                if (!string.IsNullOrWhiteSpace(holder.Record.CoverUrl) && TryGetCachedCover(holder.Record.CoverUrl, out var bmp))
+                {
+                    holder.NavItem.Icon = new ImageIcon { Source = bmp };
+                }
+                else
+                {
+                    holder.NavItem.Icon = new FontIcon
+                    {
+                        Glyph = holder.Record.Type == "album" ? "\uE93C" : "\uE142",
+                        FontSize = 14
+                    };
+                }
+            }
+        }
+    }
+
+    private bool TryGetCachedCover(string url, out Microsoft.UI.Xaml.Media.Imaging.BitmapImage? bitmap)
+    {
+        bitmap = null;
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (!_coverCache.TryGetValue(url, out bitmap))
+        {
+            bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri)
+            {
+                DecodePixelWidth = 64,
+                DecodePixelType = Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical
+            };
+            if (_coverCache.Count > 100)
+            {
+                _coverCache.Clear();
+            }
+            _coverCache[url] = bitmap;
+        }
+        return true;
+    }
+
+    private void DetachPinnedHolderHandlers()
+    {
+        foreach (var holder in _pinnedHolders)
+        {
+            if (holder.IsSelectedCallbackToken != 0)
+            {
+                holder.NavItem.UnregisterPropertyChangedCallback(NavigationViewItem.IsSelectedProperty, holder.IsSelectedCallbackToken);
+                holder.IsSelectedCallbackToken = 0;
+            }
+            if (_cardPointerPressedHandler != null) holder.NavItem.RemoveHandler(UIElement.PointerPressedEvent, _cardPointerPressedHandler);
+            if (_cardPointerMovedHandler != null) holder.NavItem.RemoveHandler(UIElement.PointerMovedEvent, _cardPointerMovedHandler);
+            if (_cardPointerReleasedHandler != null) holder.NavItem.RemoveHandler(UIElement.PointerReleasedEvent, _cardPointerReleasedHandler);
+            if (_cardPointerCaptureLostHandler != null) holder.NavItem.RemoveHandler(UIElement.PointerCaptureLostEvent, _cardPointerCaptureLostHandler);
+            if (_cardPointerCanceledHandler != null) holder.NavItem.RemoveHandler(UIElement.PointerCanceledEvent, _cardPointerCanceledHandler);
+        }
     }
 
     public void RefreshPinnedMenuItems()
@@ -112,6 +191,7 @@ public sealed class PinnedNavManager : IDisposable
             string? selectedTag = (_navView.SelectedItem as NavigationViewItem)?.Tag?.ToString();
 
             ResetDragState();
+            DetachPinnedHolderHandlers();
             _pinnedHolders.Clear();
             _navScrollViewer = null;
 
@@ -125,6 +205,12 @@ public sealed class PinnedNavManager : IDisposable
 
             var pinned = _pinnedItemsService.GetPinnedItems();
             if (pinned.Count == 0) return;
+
+            _cardPointerPressedHandler ??= new PointerEventHandler(Card_PointerPressed);
+            _cardPointerMovedHandler ??= new PointerEventHandler(Card_PointerMoved);
+            _cardPointerReleasedHandler ??= new PointerEventHandler(Card_PointerReleased);
+            _cardPointerCaptureLostHandler ??= new PointerEventHandler(Card_PointerCaptureLost);
+            _cardPointerCanceledHandler ??= new PointerEventHandler(Card_PointerCanceled);
 
             var separator = new NavigationViewItemSeparator();
             var header = new NavigationViewItemHeader
@@ -161,7 +247,7 @@ public sealed class PinnedNavManager : IDisposable
                     RenderTransform = transform,
                     RenderTransformOrigin = new Point(0.5, 0.5)
                 };
-                navItem.RegisterPropertyChangedCallback(NavigationViewItem.IsSelectedProperty, (s, dp) =>
+                long selectedToken = navItem.RegisterPropertyChangedCallback(NavigationViewItem.IsSelectedProperty, (s, dp) =>
                 {
                     if (_isDraggingPinned && s is NavigationViewItem nvi && nvi.IsSelected)
                     {
@@ -170,24 +256,41 @@ public sealed class PinnedNavManager : IDisposable
                 });
                 CursorHelper.SetUseHandCursor(navItem, true);
 
-                var grid = CreatePinnedNavItemContent(navItem, record, isExpanded);
+                var grid = CreatePinnedNavItemContent(navItem, record, true);
+                if (!isExpanded)
+                {
+                    navItem.Content = null;
+                    if (!string.IsNullOrWhiteSpace(record.CoverUrl) && TryGetCachedCover(record.CoverUrl, out var compactBmp))
+                    {
+                        navItem.Icon = new ImageIcon { Source = compactBmp };
+                    }
+                    else
+                    {
+                        navItem.Icon = new FontIcon
+                        {
+                            Glyph = record.Type == "album" ? "\uE93C" : "\uE142",
+                            FontSize = 14
+                        };
+                    }
+                }
 
                 var holder = new PinnedItemHolder
                 {
                     NavItem = navItem,
                     ContentGrid = grid,
                     Record = record,
-                    Transform = transform
+                    Transform = transform,
+                    IsSelectedCallbackToken = selectedToken
                 };
                 _pinnedHolders.Add(holder);
 
                 ToolTipService.SetToolTip(navItem, record.Title);
 
-                navItem.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Card_PointerPressed), handledEventsToo: true);
-                navItem.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Card_PointerMoved), handledEventsToo: true);
-                navItem.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Card_PointerReleased), handledEventsToo: true);
-                navItem.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(Card_PointerCaptureLost), handledEventsToo: true);
-                navItem.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(Card_PointerCanceled), handledEventsToo: true);
+                navItem.AddHandler(UIElement.PointerPressedEvent, _cardPointerPressedHandler!, handledEventsToo: true);
+                navItem.AddHandler(UIElement.PointerMovedEvent, _cardPointerMovedHandler!, handledEventsToo: true);
+                navItem.AddHandler(UIElement.PointerReleasedEvent, _cardPointerReleasedHandler!, handledEventsToo: true);
+                navItem.AddHandler(UIElement.PointerCaptureLostEvent, _cardPointerCaptureLostHandler!, handledEventsToo: true);
+                navItem.AddHandler(UIElement.PointerCanceledEvent, _cardPointerCanceledHandler!, handledEventsToo: true);
 
                 var flyout = new MenuFlyout();
 
@@ -332,15 +435,11 @@ public sealed class PinnedNavManager : IDisposable
                 IsHitTestVisible = false
             };
 
-            if (!string.IsNullOrWhiteSpace(record.CoverUrl) && Uri.TryCreate(record.CoverUrl, UriKind.Absolute, out var uri))
+            if (!string.IsNullOrWhiteSpace(record.CoverUrl) && TryGetCachedCover(record.CoverUrl, out var bmp))
             {
                 coverBorder.Child = new Image
                 {
-                    Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri)
-                    {
-                        DecodePixelWidth = 64,
-                        DecodePixelHeight = 64
-                    },
+                    Source = bmp,
                     Stretch = Stretch.UniformToFill,
                     IsHitTestVisible = false
                 };
@@ -630,6 +729,9 @@ public sealed class PinnedNavManager : IDisposable
 
     private void AnimateHolderShift(PinnedItemHolder holder, double toY)
     {
+        holder.ActiveStoryboard?.Stop();
+        holder.ActiveStoryboard = null;
+
         var anim = new DoubleAnimation
         {
             To = toY,
@@ -643,11 +745,9 @@ public sealed class PinnedNavManager : IDisposable
         sb.Children.Add(anim);
         sb.Completed += (_, _) =>
         {
+            if (!ReferenceEquals(holder.ActiveStoryboard, sb)) return;
             holder.Transform.TranslateY = toY;
-            if (ReferenceEquals(holder.ActiveStoryboard, sb))
-            {
-                holder.ActiveStoryboard = null;
-            }
+            holder.ActiveStoryboard = null;
         };
         holder.ActiveStoryboard = sb;
         sb.Begin();

@@ -86,7 +86,7 @@
                                                   VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
                                 <Border x:Name="HoverOverlay"
                                         CornerRadius="{TemplateBinding CornerRadius}"
-                                        Background="White"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                         Opacity="0"
                                         IsHitTestVisible="False" />
                                 <VisualStateManager.VisualStateGroups>
@@ -145,7 +145,7 @@
                                                   VerticalContentAlignment="Center" />
                                 <Border x:Name="HoverOverlay"
                                         CornerRadius="{TemplateBinding CornerRadius}"
-                                        Background="White"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                         Opacity="0"
                                         IsHitTestVisible="False" />
                                 <VisualStateManager.VisualStateGroups>
@@ -216,7 +216,7 @@
                                                   VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
                                 <Border x:Name="HoverOverlay"
                                         CornerRadius="{TemplateBinding CornerRadius}"
-                                        Background="White"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                         Opacity="0"
                                         IsHitTestVisible="False" />
                                 <VisualStateManager.VisualStateGroups>

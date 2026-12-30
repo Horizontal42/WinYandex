@@ -18,12 +18,13 @@ public sealed partial class ExploreViewModel : BaseViewModel
     private readonly IPinnedItemsService _pinnedItemsService;
     private readonly ISettingsService _settingsService;
 
-    public ObservableCollection<Playlist> PersonalPlaylists { get; } = new();
-    public ObservableCollection<Playlist> EditorialPlaylists { get; } = new();
-    public ObservableCollection<Album> NewReleases { get; } = new();
-    public ObservableCollection<Track> ChartTracks { get; } = new();
-    public ObservableCollection<Track> DetailTracks { get; } = new();
+    public BulkObservableCollection<Playlist> PersonalPlaylists { get; } = new();
+    public BulkObservableCollection<Playlist> EditorialPlaylists { get; } = new();
+    public BulkObservableCollection<Album> NewReleases { get; } = new();
+    public BulkObservableCollection<Track> ChartTracks { get; } = new();
+    public BulkObservableCollection<Track> DetailTracks { get; } = new();
     private readonly List<Track> _allDetailTracks = new();
+    private CancellationTokenSource? _detailFilterCts;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDetailSearchFilter))]
@@ -37,42 +38,70 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
     partial void OnDetailSearchFilterChanged(string value)
     {
-        ApplyDetailFilter();
+        var cts = new CancellationTokenSource();
+        var old = Interlocked.Exchange(ref _detailFilterCts, cts);
+        if (old != null) { try { old.Cancel(); } catch { } }
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(180, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+
+                string query = value?.Trim() ?? string.Empty;
+                List<Track> snapshot;
+                lock (_allDetailTracks)
+                {
+                    snapshot = _allDetailTracks.ToList();
+                }
+
+                var matched = string.IsNullOrWhiteSpace(query)
+                    ? snapshot
+                    : snapshot.Where(t =>
+                        (t.Title != null && t.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                        (t.ArtistNames != null && t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                        (t.AlbumTitle != null && t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
+
+                if (token.IsCancellationRequested) return;
+
+                RunOnUi(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    DetailTracks.ReplaceAll(matched);
+                    _playbackCoordinator.Sync(DetailTracks);
+                });
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                cts.Dispose();
+            }
+        }, token);
     }
 
     private void ApplyDetailFilter()
     {
         string query = DetailSearchFilter?.Trim() ?? string.Empty;
-        DetailTracks.Clear();
-
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            foreach (var t in _allDetailTracks)
-            {
-                DetailTracks.Add(t);
-            }
-        }
-        else
-        {
-            var matched = _allDetailTracks.Where(t =>
+        var matched = string.IsNullOrWhiteSpace(query)
+            ? _allDetailTracks
+            : _allDetailTracks.Where(t =>
                 (t.Title != null && t.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
                 (t.ArtistNames != null && t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
-                (t.AlbumTitle != null && t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)));
+                (t.AlbumTitle != null && t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
 
-            foreach (var t in matched)
-            {
-                DetailTracks.Add(t);
-            }
-        }
-
+        DetailTracks.ReplaceAll(matched);
         _playbackCoordinator.Sync(DetailTracks);
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBrowseVisible))]
+    [NotifyPropertyChangedFor(nameof(IsWavePlayingAndBrowseVisible))]
     private bool _isDetailOpen;
 
     public bool IsBrowseVisible => !IsDetailOpen;
+    public bool IsWavePlayingAndBrowseVisible => !IsDetailOpen && Wave.IsPlaying;
 
     private string GetLoc(string key, string fallback)
     {
@@ -213,6 +242,10 @@ public sealed partial class ExploreViewModel : BaseViewModel
             {
                 OnPropertyChanged(nameof(WaveSubtitleDisplay));
             }
+            if (e.PropertyName == nameof(WaveViewModel.IsPlaying))
+            {
+                OnPropertyChanged(nameof(IsWavePlayingAndBrowseVisible));
+            }
         };
 
         _settingsService.SettingChanged += OnSettingChanged;
@@ -242,9 +275,13 @@ public sealed partial class ExploreViewModel : BaseViewModel
         }
     }
 
+    private int _exploreLoadGeneration;
+    private int _detailLoadGeneration;
+
     [RelayCommand]
     public async Task LoadExploreDataAsync()
     {
+        int generation = Interlocked.Increment(ref _exploreLoadGeneration);
         SetBusy(true);
         ClearError();
 
@@ -267,6 +304,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
             var ensureAlbumsTask = _musicService.EnsureLikedAlbumsLoadedAsync();
 
             await Task.WhenAll(personalTask, editorialTask, albumsTask, chartTask, ensurePlaylistsTask, ensureAlbumsTask).ConfigureAwait(false);
+            if (generation != _exploreLoadGeneration) return;
 
             var personal = await personalTask.ConfigureAwait(false);
             var editorial = await editorialTask.ConfigureAwait(false);
@@ -275,32 +313,18 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
             RunOnUi(() =>
             {
-                PersonalPlaylists.Clear();
-                foreach (var p in personal)
-                {
-                    p.IsLiked = _musicService.IsPlaylistLiked(p.Uid, p.Kind);
-                    PersonalPlaylists.Add(p);
-                }
+                if (generation != _exploreLoadGeneration) return;
 
-                EditorialPlaylists.Clear();
-                foreach (var p in editorial)
-                {
-                    p.IsLiked = _musicService.IsPlaylistLiked(p.Uid, p.Kind);
-                    EditorialPlaylists.Add(p);
-                }
+                foreach (var p in personal) p.IsLiked = _musicService.IsPlaylistLiked(p.Uid, p.Kind);
+                PersonalPlaylists.ReplaceAll(personal);
 
-                NewReleases.Clear();
-                foreach (var a in albums)
-                {
-                    a.IsLiked = _musicService.IsAlbumLiked(a.Id);
-                    NewReleases.Add(a);
-                }
+                foreach (var p in editorial) p.IsLiked = _musicService.IsPlaylistLiked(p.Uid, p.Kind);
+                EditorialPlaylists.ReplaceAll(editorial);
 
-                ChartTracks.Clear();
-                foreach (var t in chart)
-                {
-                    ChartTracks.Add(t);
-                }
+                foreach (var a in albums) a.IsLiked = _musicService.IsAlbumLiked(a.Id);
+                NewReleases.ReplaceAll(albums);
+
+                ChartTracks.ReplaceAll(chart);
 
                 _playbackCoordinator.Sync(ChartTracks);
                 HasLoaded = true;
@@ -309,13 +333,18 @@ public sealed partial class ExploreViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
-            SetError($"Failed to load Explore content: {ex.Message}");
+            if (generation == _exploreLoadGeneration)
+            {
+                SetError($"Failed to load Explore content: {ex.Message}");
+            }
             System.Diagnostics.Debug.WriteLine($"[Explore Error] {ex}");
         }
-
         finally
         {
-            SetBusy(false);
+            if (generation == _exploreLoadGeneration)
+            {
+                SetBusy(false);
+            }
         }
     }
 
@@ -341,6 +370,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
         IsDetailLiked = playlist.IsLiked;
         IsDetailOpen = true;
         IsLoadingDetail = true;
+        int detailGen = Interlocked.Increment(ref _detailLoadGeneration);
 
         _allDetailTracks.Clear();
         DetailTracks.Clear();
@@ -356,8 +386,11 @@ public sealed partial class ExploreViewModel : BaseViewModel
         try
         {
             await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
+            if (detailGen != _detailLoadGeneration) return;
             await _musicService.EnsureLikedPlaylistsLoadedAsync().ConfigureAwait(false);
+            if (detailGen != _detailLoadGeneration) return;
             var fullPlaylist = await _musicService.GetPlaylistWithTracksAsync(playlist.Uid, playlist.Kind).ConfigureAwait(false);
+            if (detailGen != _detailLoadGeneration) return;
             if (fullPlaylist != null)
             {
                 fullPlaylist.IsPinned = _pinnedItemsService.IsPlaylistPinned(fullPlaylist.Uid, fullPlaylist.Kind);
@@ -371,13 +404,14 @@ public sealed partial class ExploreViewModel : BaseViewModel
                 if (trackIds.Count > 0)
                 {
                     var fetched = await _musicService.GetTracksAsync(trackIds).ConfigureAwait(false);
+                    if (detailGen != _detailLoadGeneration) return;
                     tracks = fetched.ToList();
                 }
             }
 
             RunOnUi(() =>
             {
-                if (ActivePlaylist?.Uid != playlist.Uid || ActivePlaylist?.Kind != playlist.Kind) return;
+                if (detailGen != _detailLoadGeneration || ActivePlaylist?.Uid != playlist.Uid || ActivePlaylist?.Kind != playlist.Kind) return;
 
                 if (fullPlaylist != null)
                 {
@@ -403,11 +437,17 @@ public sealed partial class ExploreViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
-            SetError($"Failed to load playlist: {ex.Message}");
+            if (detailGen == _detailLoadGeneration)
+            {
+                SetError($"Failed to load playlist: {ex.Message}");
+            }
         }
         finally
         {
-            RunOnUi(() => IsLoadingDetail = false);
+            if (detailGen == _detailLoadGeneration)
+            {
+                RunOnUi(() => IsLoadingDetail = false);
+            }
         }
     }
 

@@ -19,13 +19,13 @@ public sealed partial class ArtistViewModel : BaseViewModel
     private readonly INavigationService _navigationService;
     private readonly ITrackPlaybackCoordinator _playbackCoordinator;
 
-    public ObservableCollection<Track> PopularTracks { get; } = new();
-    public ObservableCollection<Track> CollectionTracks { get; } = new();
-    public ObservableCollection<Track> WaveTracks { get; } = new();
-    public ObservableCollection<Track> DisplayCollectionTracks { get; } = new();
-    public ObservableCollection<Album> AllAlbums { get; } = new();
-    public ObservableCollection<Album> AlsoAlbums { get; } = new();
-    public ObservableCollection<Album> DisplayAlbums { get; } = new();
+    public BulkObservableCollection<Track> PopularTracks { get; } = new();
+    public List<Track> CollectionTracks { get; } = new();
+    public BulkObservableCollection<Track> WaveTracks { get; } = new();
+    public BulkObservableCollection<Track> DisplayCollectionTracks { get; } = new();
+    public List<Album> AllAlbums { get; } = new();
+    public List<Album> AlsoAlbums { get; } = new();
+    public BulkObservableCollection<Album> DisplayAlbums { get; } = new();
 
     [ObservableProperty]
     private Artist? _artist;
@@ -294,7 +294,6 @@ public sealed partial class ArtistViewModel : BaseViewModel
         _playbackCoordinator = playbackCoordinator;
 
         _playbackCoordinator.Register(PopularTracks);
-        _playbackCoordinator.Register(CollectionTracks);
         _playbackCoordinator.Register(WaveTracks);
         _playbackCoordinator.Register(DisplayCollectionTracks);
 
@@ -427,23 +426,35 @@ public sealed partial class ArtistViewModel : BaseViewModel
         await LoadArtistDetailsAsync(artistId).ConfigureAwait(false);
     }
 
+    private CancellationTokenSource? _loadCts;
+    private int _loadGeneration;
+
     private async Task LoadArtistDetailsAsync(long artistId)
     {
+        int generation = Interlocked.Increment(ref _loadGeneration);
+        var cts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _loadCts, cts);
+        if (oldCts != null) { try { oldCts.Cancel(); } catch { } }
+        var token = cts.Token;
+
         SetBusy(true);
         ClearError();
 
         try
         {
             await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
             await _musicService.EnsureLikedArtistsLoadedAsync().ConfigureAwait(false);
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             // Fetch artist brief-info, full popular tracks page 0, direct discography, and compilations in parallel
-            var briefInfoTask = _musicService.GetArtistBriefInfoAsync(artistId);
-            var artistTracksTask = _musicService.GetArtistTracksAsync(artistId, page: 0, pageSize: PopularTracksPageSize);
-            var directAlbumsTask = _musicService.GetArtistDirectAlbumsAsync(artistId);
-            var alsoAlbumsTask = _musicService.GetArtistAlsoAlbumsAsync(artistId);
+            var briefInfoTask = _musicService.GetArtistBriefInfoAsync(artistId, token);
+            var artistTracksTask = _musicService.GetArtistTracksAsync(artistId, page: 0, pageSize: PopularTracksPageSize, cancellationToken: token);
+            var directAlbumsTask = _musicService.GetArtistDirectAlbumsAsync(artistId, cancellationToken: token);
+            var alsoAlbumsTask = _musicService.GetArtistAlsoAlbumsAsync(artistId, cancellationToken: token);
 
             await Task.WhenAll(briefInfoTask, artistTracksTask, directAlbumsTask, alsoAlbumsTask).ConfigureAwait(false);
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             var briefInfo = await briefInfoTask;
             var artistTracksResponse = await artistTracksTask;
@@ -471,10 +482,11 @@ public sealed partial class ArtistViewModel : BaseViewModel
                 }
             }
 
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+
             RunOnUi(() =>
             {
-                if (ArtistId != artistId) return;
-
+                if (token.IsCancellationRequested || generation != _loadGeneration) return;
                 PopularTracks.Clear();
                 CollectionTracks.Clear();
                 WaveTracks.Clear();
@@ -604,13 +616,17 @@ public sealed partial class ArtistViewModel : BaseViewModel
                     : (briefInfo?.Albums ?? new List<Album>());
 
                 var combinedAlbums = new List<Album>();
+                var seenIds = new HashSet<long>();
                 foreach (var up in upcomingList)
                 {
-                    combinedAlbums.Add(up);
+                    if (seenIds.Add(up.Id))
+                    {
+                        combinedAlbums.Add(up);
+                    }
                 }
                 foreach (var alb in baseAlbums)
                 {
-                    if (combinedAlbums.All(a => a.Id != alb.Id))
+                    if (seenIds.Add(alb.Id))
                     {
                         combinedAlbums.Add(alb);
                     }
@@ -638,14 +654,24 @@ public sealed partial class ArtistViewModel : BaseViewModel
 
             _ = LoadUserArtistTracksAsync(artistId, briefInfo?.Artist?.Name ?? ArtistName);
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex)
         {
-            SetError($"Failed to load artist details: {ex.Message}");
+            if (generation == _loadGeneration)
+            {
+                SetError($"Failed to load artist details: {ex.Message}");
+            }
             System.Diagnostics.Debug.WriteLine($"[ArtistViewModel Error] {ex}");
         }
         finally
         {
-            SetBusy(false);
+            if (generation == _loadGeneration)
+            {
+                SetBusy(false);
+            }
+            cts.Dispose();
         }
     }
 
@@ -735,7 +761,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
             _ => AllAlbums
         };
 
-        var sorted = IsSortDescending
+        var sorted = (IsSortDescending
             ? filtered
                 .OrderByDescending(a => a.IsPreSave ? 1 : 0)
                 .ThenByDescending(a => a.Year ?? 0)
@@ -745,12 +771,9 @@ public sealed partial class ArtistViewModel : BaseViewModel
                 .OrderBy(a => a.IsPreSave ? 1 : 0)
                 .ThenBy(a => a.Year ?? 9999)
                 .ThenBy(a => a.ParsedReleaseDate ?? DateTime.MaxValue)
-                .ThenBy(a => a.Id);
+                .ThenBy(a => a.Id)).ToList();
 
-        foreach (var album in sorted)
-        {
-            DisplayAlbums.Add(album);
-        }
+        DisplayAlbums.ReplaceAll(sorted);
 
         HasDisplayAlbums = DisplayAlbums.Count > 0;
     }

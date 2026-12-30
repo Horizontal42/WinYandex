@@ -782,7 +782,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
         UpdateOptionCollections();
         _settingsService.SettingChanged += OnSettingChanged;
         _equalizerService.EqualizerChanged += OnEqualizerServiceChanged;
-        _audioCacheService.CacheUpdated += (_, _) => RunOnUi(CalculateCacheSize);
+        _audioCacheService.CacheUpdated += (_, _) => ScheduleCacheSizeCalculation();
         _ = LoadCommunityThemesAsync();
         RefreshStats();
     }
@@ -2517,13 +2517,50 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
     }
 
+    private int _isCalculatingCacheSize;
+    private int _cacheSizeRecalcRequested;
+
+    private void ScheduleCacheSizeCalculation()
+    {
+        Interlocked.Exchange(ref _cacheSizeRecalcRequested, 1);
+        if (Interlocked.CompareExchange(ref _isCalculatingCacheSize, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                while (Interlocked.Exchange(ref _cacheSizeRecalcRequested, 0) != 0)
+                {
+                    ComputeCacheSizeOffUi();
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isCalculatingCacheSize, 0);
+                if (Interlocked.CompareExchange(ref _cacheSizeRecalcRequested, 0, 0) != 0)
+                {
+                    ScheduleCacheSizeCalculation();
+                }
+            }
+        });
+    }
+
     private void CalculateCacheSize()
+    {
+        ScheduleCacheSizeCalculation();
+    }
+
+    private void ComputeCacheSizeOffUi()
     {
         try
         {
             long audioBytes = _audioCacheService.GetTotalCacheSizeBytes();
             int trackCount = _audioCacheService.GetCachedTrackCount();
-            CachedTracksCountText = IsRussian
+            bool isRu = IsRussian;
+            string tracksText = isRu
                 ? $"{trackCount} трек(ов) в кэше"
                 : (trackCount == 1 ? "1 track cached" : $"{trackCount} tracks cached");
 
@@ -2533,7 +2570,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 var dirInfo = new DirectoryInfo(_appDataDir);
                 foreach (var file in dirInfo.EnumerateFiles("*", SearchOption.AllDirectories))
                 {
-                    totalBytes += file.Length;
+                    try { totalBytes += file.Length; } catch { }
                 }
             }
 
@@ -2545,19 +2582,24 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 var cacheDirInfo = new DirectoryInfo(currentCache);
                 foreach (var file in cacheDirInfo.EnumerateFiles("*", SearchOption.AllDirectories))
                 {
-                    totalBytes += file.Length;
+                    try { totalBytes += file.Length; } catch { }
                 }
             }
 
             string limitStr = _settingsService.CacheSizeLimitMb > 0
-                ? (IsRussian ? $" / лимит {_settingsService.CacheSizeLimitMb} МБ" : $" / {_settingsService.CacheSizeLimitMb} MB limit")
-                : (IsRussian ? " (без лимита)" : " (Unlimited)");
+                ? (isRu ? $" / лимит {_settingsService.CacheSizeLimitMb} МБ" : $" / {_settingsService.CacheSizeLimitMb} MB limit")
+                : (isRu ? " (без лимита)" : " (Unlimited)");
 
-            CacheSizeText = $"{FormatBytes(totalBytes)} ({FormatBytes(audioBytes)} {(IsRussian ? "аудио" : "audio")}{limitStr})";
+            string sizeText = $"{FormatBytes(totalBytes)} ({FormatBytes(audioBytes)} {(isRu ? "аудио" : "audio")}{limitStr})";
+            RunOnUi(() =>
+            {
+                CachedTracksCountText = tracksText;
+                CacheSizeText = sizeText;
+            });
         }
         catch
         {
-            CacheSizeText = "< 1 MB";
+            RunOnUi(() => CacheSizeText = "< 1 MB");
         }
     }
 
@@ -2801,10 +2843,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
     }
 
+    private int _isLoadingCommunityThemesGuard;
+
     [RelayCommand]
     public async Task LoadCommunityThemesAsync()
     {
-        if (IsLoadingCommunityThemes) return;
+        if (Interlocked.CompareExchange(ref _isLoadingCommunityThemesGuard, 1, 0) != 0) return;
         RunOnUi(() => IsLoadingCommunityThemes = true);
         try
         {
@@ -2825,6 +2869,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
         finally
         {
+            Interlocked.Exchange(ref _isLoadingCommunityThemesGuard, 0);
             RunOnUi(() => IsLoadingCommunityThemes = false);
         }
     }

@@ -172,8 +172,11 @@
                         </Button>
                     </Grid>
 
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.DisplayCollectionTracks, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.DisplayCollectionTracks, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Track">
                                 <Button Click="TrackRow_Click"
                                         Tag="{x:Bind}"
@@ -201,7 +204,7 @@
                                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                                 BorderThickness="1">
                                             <Grid>
-                                                <Image Source="{x:Bind CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}"
+                                                <Image Source="{x:Bind ThumbnailUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}"
                                                        Stretch="UniformToFill" />
                                                 <Border Background="#66000000"
                                                         CornerRadius="6"
@@ -214,9 +217,9 @@
                                         </Border>
 
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                            <Grid VerticalAlignment="Center">
+                                            <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                    <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
@@ -309,8 +312,9 @@
                                     </Grid>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+
                     <!-- Expand / Show More Bar -->
                     <Button Command="{x:Bind ViewModel.ToggleCollectionExpandCommand}"
                             Visibility="{x:Bind ViewModel.CanExpandCollection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -510,8 +514,11 @@
                                FontSize="20"
                                FontWeight="Bold" />
 
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.PopularTracks, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.PopularTracks, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Track">
                                 <Button Click="TrackRow_Click"
                                         Tag="{x:Bind}"
@@ -545,7 +552,7 @@
                                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                                 BorderThickness="1">
                                             <Grid>
-                                                <Image Source="{x:Bind CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}"
+                                                <Image Source="{x:Bind ThumbnailUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}"
                                                        Stretch="UniformToFill" />
                                                 <!-- Mini Equalizer Overlay when Playing -->
                                                 <Border Background="#66000000"
@@ -560,9 +567,9 @@
 
                                         <!-- Track Title & Subtitle -->
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                            <Grid VerticalAlignment="Center">
+                                            <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                    <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
@@ -658,8 +665,8 @@
                                     </Grid>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                     <!-- Load More Popular Tracks Button -->
                     <Button Command="{x:Bind ViewModel.LoadMorePopularTracksCommand}"
                             Visibility="{x:Bind ViewModel.HasMorePopularTracks, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -700,8 +707,10 @@
                                    Margin="0,0,24,0" />
 
                         <!-- Filter Chips: All, Albums, Singles & EPs, Compilations -->
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
+                        <ScrollViewer Grid.Column="1"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal"
                                     Spacing="8"
                                     VerticalAlignment="Center">
                             <Button Click="FilterChip_Click" Tag="0"
@@ -741,6 +750,7 @@
                                            Foreground="{x:Bind ViewModel.IsCompilationsFilter, Mode=OneWay, Converter={StaticResource BoolToPillForegroundConverter}}" />
                             </Button>
                         </StackPanel>
+                        </ScrollViewer>
 
                         <!-- Sort Toggle Button: Сначала новые / Сначала старые -->
                         <Button Grid.Column="2"
@@ -768,29 +778,27 @@
                                Visibility="{x:Bind ViewModel.HasDisplayAlbums, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}" />
 
                     <!-- Albums Wrap Grid -->
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.DisplayAlbums, Mode=OneWay}"
-                                  Visibility="{x:Bind ViewModel.HasDisplayAlbums, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VariableSizedWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" ItemWidth="212" ItemHeight="265" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.DisplayAlbums, Mode=OneWay}"
+                                   Visibility="{x:Bind ViewModel.HasDisplayAlbums, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout Orientation="Horizontal" MinItemWidth="195" MinItemHeight="272" MinColumnSpacing="8" MinRowSpacing="8" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Album">
                                 <Button Click="AlbumCard_Click"
                                         Tag="{x:Bind}"
                                         Margin="6"
-                                        Padding="14"
+                                        Padding="12"
                                         CornerRadius="14"
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Stretch"
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         helpers:CursorHelper.UseHandCursor="True">
-                                    <StackPanel Spacing="10">
-                                        <Border Width="167" Height="167" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                    <StackPanel Spacing="8">
+                                        <Border Width="154" Height="154" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                             <Grid>
-                                                <Image Source="{x:Bind CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                                <Image Source="{x:Bind CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=180}" Stretch="UniformToFill" />
                                                 <Border Background="#20000000" CornerRadius="10" />
 
                                                 <!-- Pre-save Badge Overlay -->
@@ -817,8 +825,8 @@
                                     </StackPanel>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                 </StackPanel>
 
                 <!-- 5. ABOUT / BIO SECTION -->

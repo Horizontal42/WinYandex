@@ -17,7 +17,8 @@ public sealed partial class WaveViewModel : BaseViewModel
     private string? _currentBatchId;
     private string? _currentRadioSessionId;
     private bool _isWaveActive;
-    private bool _isReplenishing;
+    private int _isReplenishing;
+    private int _waveSessionGeneration;
     private string? _lastFeedbackSentTrackId;
     private readonly object _historyLock = new();
     private readonly Queue<string> _recentTrackIdOrder = new();
@@ -28,7 +29,7 @@ public sealed partial class WaveViewModel : BaseViewModel
     private const int MaxSessionQueueIds = 30;
 
     public ObservableCollection<WavePreset> Presets { get; } = new();
-    public ObservableCollection<Track> UpcomingTracks { get; } = new();
+    public BulkObservableCollection<Track> UpcomingTracks { get; } = new();
 
     [ObservableProperty]
     private WavePreset _selectedPreset;
@@ -149,6 +150,7 @@ public sealed partial class WaveViewModel : BaseViewModel
     public void DeactivateWave()
     {
         _isWaveActive = false;
+        Interlocked.Increment(ref _waveSessionGeneration);
         RunOnUi(() =>
         {
             IsWaveActiveState = false;
@@ -170,6 +172,7 @@ public sealed partial class WaveViewModel : BaseViewModel
         if (_audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave)
         {
             _isWaveActive = false;
+            Interlocked.Increment(ref _waveSessionGeneration);
             IsWaveActiveState = false;
             UpcomingTracks.Clear();
             StatusText = Loc?.CurrentLanguage == "en"
@@ -777,10 +780,10 @@ public sealed partial class WaveViewModel : BaseViewModel
         // Remove tracks up to and including the clicked one from UpcomingTracks
         RunOnUi(() =>
         {
-            for (int i = 0; i <= index && UpcomingTracks.Count > 0; i++)
-            {
-                UpcomingTracks.RemoveAt(0);
-            }
+            if (index + 1 >= UpcomingTracks.Count)
+                UpcomingTracks.ReplaceAll(Array.Empty<Track>());
+            else
+                UpcomingTracks.ReplaceAll(UpcomingTracks.Skip(index + 1).ToList());
         });
 
         _isWaveActive = true;
@@ -871,10 +874,10 @@ public sealed partial class WaveViewModel : BaseViewModel
                 if (existing != null)
                 {
                     int idx = UpcomingTracks.IndexOf(existing);
-                    for (int i = 0; i <= idx; i++)
-                    {
-                        UpcomingTracks.RemoveAt(0);
-                    }
+                    if (idx + 1 >= UpcomingTracks.Count)
+                        UpcomingTracks.ReplaceAll(Array.Empty<Track>());
+                    else
+                        UpcomingTracks.ReplaceAll(UpcomingTracks.Skip(idx + 1).ToList());
                 }
             }
         });
@@ -906,20 +909,20 @@ public sealed partial class WaveViewModel : BaseViewModel
 
     private void CheckReplenishWave()
     {
-        if (_isReplenishing || !_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave)
+        if (!_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave || Interlocked.CompareExchange(ref _isReplenishing, 1, 0) != 0)
         {
             return;
         }
 
         int currentIndex = _audioPlayer.CurrentIndex;
-        int queueCount = _audioPlayer.Queue.Count;
+        var queueSnapshot = _audioPlayer.Queue;
+        int queueCount = queueSnapshot.Count;
 
         // If 4 or fewer tracks remain in the queue, load the next batch
         if (queueCount - currentIndex <= 4)
         {
-            _isReplenishing = true;
             var preset = SelectedPreset;
-            int gen = _waveGeneration;
+            int capturedGeneration = Volatile.Read(ref _waveSessionGeneration);
             _ = Task.Run(async () =>
             {
                 try
@@ -927,11 +930,17 @@ public sealed partial class WaveViewModel : BaseViewModel
                     const int maxAttempts = 2;
                     for (int attempt = 0; attempt < maxAttempts; attempt++)
                     {
-                        var result = await FetchNextWaveBatchAsync(preferLegacyFallback: attempt > 0).ConfigureAwait(false);
-                        if (!_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave || gen != _waveGeneration)
+                        if (!_isWaveActive || Volatile.Read(ref _waveSessionGeneration) != capturedGeneration)
                         {
                             return;
                         }
+
+                        var result = await FetchNextWaveBatchAsync(preferLegacyFallback: attempt > 0).ConfigureAwait(false);
+                        if (!_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave || Volatile.Read(ref _waveSessionGeneration) != capturedGeneration)
+                        {
+                            return;
+                        }
+
                         if (result?.Sequence == null || result.Sequence.Count == 0)
                         {
                             continue;
@@ -953,14 +962,22 @@ public sealed partial class WaveViewModel : BaseViewModel
                             allowRecentFallback: attempt == maxAttempts - 1,
                             extraExcludedIds: existingIds);
 
-                        if (newTracks.Count > 0 && _isWaveActive && _audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave && gen == _waveGeneration)
+                        if (!_isWaveActive || Volatile.Read(ref _waveSessionGeneration) != capturedGeneration)
+                        {
+                            return;
+                        }
+
+                        if (newTracks.Count > 0)
                         {
                             RegisterBatchTracks(newTracks, result.BatchId ?? _currentBatchId);
                             _audioPlayer.AppendToQueue(newTracks);
 
                             RunOnUi(() =>
                             {
-                                if (!_isWaveActive || gen != _waveGeneration) return;
+                                if (!_isWaveActive || Volatile.Read(ref _waveSessionGeneration) != capturedGeneration)
+                                {
+                                    return;
+                                }
                                 foreach (var nt in newTracks)
                                 {
                                     UpcomingTracks.Add(nt);
@@ -976,9 +993,13 @@ public sealed partial class WaveViewModel : BaseViewModel
                 }
                 finally
                 {
-                    _isReplenishing = false;
+                    Interlocked.Exchange(ref _isReplenishing, 0);
                 }
             });
+        }
+        else
+        {
+            Interlocked.Exchange(ref _isReplenishing, 0);
         }
     }
 
