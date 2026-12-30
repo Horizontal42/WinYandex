@@ -1798,9 +1798,8 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                         _currentMediaSource = source;
 
                         _currentInputNode = inputResult.Node;
-                        double normGain = _settingsService.LoudnessNormalizationEnabled
-                            ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0)
-                            : 1.0;
+                        double normGain = CalculateNormalizationGain(_currentTrack);
+                        _currentTrackNormalizationGain = normGain;
                         _currentInputNode.OutgoingGain = normGain;
                         _currentInputNode.AddOutgoingConnection(_deviceOutput);
                         _currentInputNode.MediaSourceCompleted += OnInputNodeMediaCompleted;
@@ -2851,9 +2850,8 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                     _currentMediaSource = source;
 
                     _currentInputNode = node;
-                    double normGain = _settingsService.LoudnessNormalizationEnabled
-                        ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0)
-                        : 1.0;
+                    double normGain = CalculateNormalizationGain(_currentTrack);
+                    _currentTrackNormalizationGain = normGain;
                     _currentInputNode.OutgoingGain = normGain;
                     _currentInputNode.AddOutgoingConnection(_deviceOutput);
                     _currentInputNode.MediaSourceCompleted += OnInputNodeMediaCompleted;
@@ -2947,7 +2945,8 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             }
         }
 
-        double fallbackNormGain = _settingsService.LoudnessNormalizationEnabled ? (_currentTrack?.CalculateNormalizationGain(_settingsService.LoudnessTargetLufs) ?? 1.0) : 1.0;
+        double fallbackNormGain = CalculateNormalizationGain(_currentTrack);
+        _currentTrackNormalizationGain = fallbackNormGain;
         _mediaPlayer.Volume = Math.Clamp((_volume / 100.0) * fallbackNormGain, 0.0, 1.0);
         _mediaPlayer.Source = source;
         startPosition = _restoredPosition;

@@ -66,6 +66,7 @@ public partial class App : Application
         {
             var cleanupTask = System.Threading.Tasks.Task.Run(() =>
             {
+                try { Services?.GetService<IPlaybackStatisticsService>()?.Dispose(); } catch { }
                 try { Services?.GetService<IDiscordRpcService>()?.Dispose(); } catch { }
                 try { Services?.GetService<IObsOverlayService>()?.Dispose(); } catch { }
                 try { Services?.GetService<IAudioPlayerService>()?.Dispose(); } catch { }
@@ -221,7 +222,6 @@ public partial class App : Application
         AppDomain.CurrentDomain.ProcessExit += (s, e) =>
         {
             LogStartup("AppDomain.ProcessExit fired!");
-            try { provider.GetService<IPlaybackStatisticsService>()?.Dispose(); } catch { }
             ShutdownServices();
         };
 

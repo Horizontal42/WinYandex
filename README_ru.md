@@ -16,7 +16,7 @@
   <a href="https://github.com/Horizontal42/WinYandex"><img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D4?logo=windows" alt="Platform" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet" alt=".NET 8" /></a>
   <a href="https://github.com/microsoft/WindowsAppSDK"><img src="https://img.shields.io/badge/UI-WinUI%203%20%2F%20Windows%20App%20SDK-0078D4" alt="WinUI 3" /></a>
-  <a href="https://github.com/pixiemays/WinYandex/releases/tag/v0.9.99"><img src="https://img.shields.io/badge/Upstream-v0.9.99-brightgreen" alt="Upstream v0.9.99" /></a>
+  <a href="https://github.com/pixiemays/WinYandex/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Upstream-v1.0.0-brightgreen" alt="Upstream v1.0.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
 </p>
 
@@ -28,7 +28,7 @@
 
 **WinYandex** — быстрый и легковесный десктопный плеер для Яндекс Музыки, разработанный с нуля на нативном стеке Windows (WinUI 3 + Windows App SDK + C# .NET 8) взамен веб-оболочки Electron.
 
-Этот репозиторий — форк [pixiemays/WinYandex](https://github.com/pixiemays/WinYandex) (синхронизирован с оригиналом до версии **v0.9.99**). В нём добавлены стриминг Lossless FLAC, предбуферизация за 20 секунд до конца трека, интерактивная очередь, статистика прослушивания, расширенная страница артиста и ряд фиксов стабильности и безопасности.
+Этот репозиторий — форк [pixiemays/WinYandex](https://github.com/pixiemays/WinYandex) (синхронизирован с оригиналом до версии **v1.0.0**). В нём добавлены стриминг Lossless FLAC, предбуферизация за 20 секунд до конца трека, интерактивная очередь, статистика прослушивания, расширенная страница артиста и ряд фиксов стабильности и безопасности.
 
 <p align="center">
   <img src="images/now_playing.jpg" alt="Режим «Сейчас играет» с синхронизированными текстами" width="850" />
@@ -50,7 +50,7 @@
 
 ## Чем форк отличается от оригинала
 
-Все возможности оригинального `pixiemays/WinYandex` вплоть до **v0.9.99** сохранены (аннотации Genius, восстановление устройства вывода, Rotor session API, шаблоны Discord RPC, кроссфейд обложек, отмена дизлайка, защита OAuth WebView от утечек). Поверх оригинала в форке добавлено:
+Все возможности оригинального `pixiemays/WinYandex` вплоть до **v1.0.0** сохранены (аннотации Genius, восстановление устройства вывода, Rotor session API, шаблоны Discord RPC, кроссфейд обложек, отмена дизлайка, защита OAuth WebView от утечек). Поверх оригинала в форке добавлено:
 
 ### Аудио и Lossless
 * **Стриминг Lossless FLAC** — локальный HTTP-прокси (`FlacStreamProxy`) с расшифровкой AES-CTR на лету (`AesCtrHelper`) для прямого воспроизведения FLAC-потоков Яндекс Музыки через Windows `AudioGraph`.

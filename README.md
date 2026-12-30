@@ -16,7 +16,7 @@
   <a href="https://github.com/Horizontal42/WinYandex"><img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D4?logo=windows" alt="Platform" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet" alt=".NET 8" /></a>
   <a href="https://github.com/microsoft/WindowsAppSDK"><img src="https://img.shields.io/badge/UI-WinUI%203%20%2F%20Windows%20App%20SDK-0078D4" alt="WinUI 3" /></a>
-  <a href="https://github.com/pixiemays/WinYandex/releases/tag/v0.9.99"><img src="https://img.shields.io/badge/Upstream-v0.9.99-brightgreen" alt="Upstream v0.9.99" /></a>
+  <a href="https://github.com/pixiemays/WinYandex/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Upstream-v1.0.0-brightgreen" alt="Upstream v1.0.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
 </p>
 
@@ -28,7 +28,7 @@
 
 **WinYandex** is a fast and lightweight desktop player for Yandex Music, built from scratch on the native Windows stack (WinUI 3 + Windows App SDK + C# .NET 8) as an alternative to the Electron web wrapper.
 
-This repository is a maintained fork of [pixiemays/WinYandex](https://github.com/pixiemays/WinYandex) (currently synced with upstream **v0.9.99**), adding Lossless FLAC streaming, warm pre-buffering, a full playback queue, listening statistics, artist collection sections, and stability/audit fixes.
+This repository is a maintained fork of [pixiemays/WinYandex](https://github.com/pixiemays/WinYandex) (currently synced with upstream **v1.0.0**), adding Lossless FLAC streaming, warm pre-buffering, a full playback queue, listening statistics, artist collection sections, and stability/audit fixes.
 
 <p align="center">
   <img src="images/now_playing.jpg" alt="Now Playing mode with synchronized lyrics" width="850" />
@@ -50,7 +50,7 @@ This repository is a maintained fork of [pixiemays/WinYandex](https://github.com
 
 ## What's Different in This Fork
 
-All upstream features from `pixiemays/WinYandex` up to **v0.9.99** are kept (including Genius annotations, audio output recovery, Rotor session API, Discord RPC templates, cover crossfade, dislike undo, and OAuth WebView leak protection). On top of upstream, this fork adds:
+All upstream features from `pixiemays/WinYandex` up to **v1.0.0** are kept (including Genius annotations, audio output recovery, Rotor session API, Discord RPC templates, cover crossfade, dislike undo, and OAuth WebView leak protection). On top of upstream, this fork adds:
 
 ### Audio & Lossless Playback
 * **Lossless FLAC Streaming** — Local HTTP proxy (`FlacStreamProxy`) with on-the-fly AES-CTR decryption (`AesCtrHelper`) for playing Yandex Music Lossless streams directly in Windows `AudioGraph`.
