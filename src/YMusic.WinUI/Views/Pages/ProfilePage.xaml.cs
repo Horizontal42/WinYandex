@@ -35,7 +35,6 @@ public sealed partial class ProfilePage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        Bindings.Update();
         _ = ViewModel.InitializeAsync();
 
         if (ViewModel.ShouldScrollToUpdates || (e.Parameter is string s && s == "Updates"))

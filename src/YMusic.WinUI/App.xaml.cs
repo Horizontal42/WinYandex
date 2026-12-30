@@ -26,12 +26,52 @@ public partial class App : Application
         return Services.GetRequiredService<T>();
     }
 
+    private static int _shutdownStarted;
+
     private static void LogStartup(string msg)
     {
         try
         {
             string logPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic", "startup.log");
+            if (System.IO.File.Exists(logPath) && new System.IO.FileInfo(logPath).Length > 512 * 1024)
+            {
+                System.IO.File.WriteAllText(logPath, string.Empty);
+            }
             System.IO.File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}\n");
+        }
+        catch { }
+    }
+
+    public static void ShutdownServices()
+    {
+        if (System.Threading.Interlocked.Exchange(ref _shutdownStarted, 1) != 0)
+        {
+            return;
+        }
+
+        try { Services?.GetService<ISettingsService>()?.Flush(); } catch { }
+        try { Services?.GetService<IAudioPlayerService>()?.SaveCurrentState(); } catch { }
+
+        if (MainDispatcherQueue?.HasThreadAccess == true)
+        {
+            try { Services?.GetService<ITrayNotificationService>()?.Dispose(); } catch { }
+            try { Services?.GetService<IGameOverlayService>()?.Dispose(); } catch { }
+            try { (Services?.GetService<ICustomThemeService>() as IDisposable)?.Dispose(); } catch { }
+        }
+
+        try
+        {
+            var cleanupTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                try { Services?.GetService<IDiscordRpcService>()?.Dispose(); } catch { }
+                try { Services?.GetService<IObsOverlayService>()?.Dispose(); } catch { }
+                try { Services?.GetService<IAudioPlayerService>()?.Dispose(); } catch { }
+                try { (Services?.GetService<IAudioCacheService>() as IDisposable)?.Dispose(); } catch { }
+                try { (Services?.GetService<IEqualizerService>() as IDisposable)?.Dispose(); } catch { }
+                try { (Services?.GetService<IFckCensorService>() as IDisposable)?.Dispose(); } catch { }
+                try { (Services?.GetService<ISloplessService>() as IDisposable)?.Dispose(); } catch { }
+            });
+            System.Threading.Tasks.Task.WhenAny(cleanupTask, System.Threading.Tasks.Task.Delay(500)).GetAwaiter().GetResult();
         }
         catch { }
     }
@@ -146,13 +186,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.ProcessExit += (s, e) =>
         {
             LogStartup("AppDomain.ProcessExit fired!");
-            try
-            {
-                provider.GetService<IDiscordRpcService>()?.Dispose();
-                provider.GetService<IObsOverlayService>()?.Dispose();
-                provider.GetService<IGameOverlayService>()?.Dispose();
-            }
-            catch { }
+            ShutdownServices();
         };
 
         return provider;
@@ -179,12 +213,18 @@ public partial class App : Application
             LogStartup("themeService initialized.");
             _window.Activate();
             LogStartup("MainWindow activated!");
-            GetService<ITrayNotificationService>()?.InitializeThumbnailButtons();
-            GetService<IDiscordRpcService>()?.Initialize();
-            GetService<IObsOverlayService>()?.Initialize();
-            GetService<IGameOverlayService>()?.Initialize();
-            UpdateService.CleanOldUpdates();
-            LogStartup("Background services initialized.");
+            MainDispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                try { GetService<ITrayNotificationService>()?.InitializeThumbnailButtons(); } catch { }
+                try { GetService<IDiscordRpcService>()?.Initialize(); } catch { }
+                try { GetService<IObsOverlayService>()?.Initialize(); } catch { }
+                try { GetService<IGameOverlayService>()?.Initialize(); } catch { }
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { UpdateService.CleanOldUpdates(); } catch { }
+                });
+                LogStartup("Background services initialized.");
+            });
         }
         catch (Exception ex)
         {

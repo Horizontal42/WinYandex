@@ -24,7 +24,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
-    private static readonly HttpClient _externalDownloadClient = new()
+    private static readonly HttpClient _externalDownloadClient = new(YandexBypassProxy.CreateHandler(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(5)))
     {
         Timeout = TimeSpan.FromSeconds(15)
     };
@@ -47,7 +47,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
     private readonly ConcurrentDictionary<string, (Playlist Playlist, DateTime CachedAt)> _playlistWithTracksCache = new();
     private readonly ConcurrentDictionary<long, Album> _knownUpcomingAlbums = new();
     private readonly ConcurrentDictionary<string, (string Url, StreamAudioQuality Quality, DateTime Expiry)> _streamInfoCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HttpClient _lrclibHttpClient = new HttpClient
+    private static readonly HttpClient _lrclibHttpClient = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
     {
         Timeout = TimeSpan.FromSeconds(2.5),
         DefaultRequestHeaders =
@@ -55,7 +55,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             { "User-Agent", "WinYandex/1.0 (https://github.com/winyandex)" }
         }
     };
-    private static readonly HttpClient _geniusHttpClient = new HttpClient
+    private static readonly HttpClient _geniusHttpClient = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
     {
         Timeout = TimeSpan.FromSeconds(3.5),
         DefaultRequestHeaders =
@@ -83,6 +83,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         _credentialStorage = credentialStorage;
         _ownsHttpClient = httpClient == null;
         _httpClient = httpClient ?? new HttpClient(YandexBypassProxy.CreateHandler(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(15)));
+        _httpClient.Timeout = TimeSpan.FromSeconds(25);
         _httpClient.BaseAddress = new Uri(ApiBaseUrl);
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentHeader);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -1924,6 +1925,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 var stream = StreamFileInfo.Parse(fileJson);
                 if (stream.Url != null && stream.Quality != null)
                 {
+                    TrimCacheIfNeeded(_streamInfoCache);
                     _streamInfoCache[cacheKey] = (stream.Url, stream.Quality, DateTime.UtcNow.AddMinutes(45));
                     return stream;
                 }
@@ -2876,8 +2878,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             !YandexBypassProxy.Instance.FallbackToProxy &&
             (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)))
         {
-            // Direct connection to Yandex failed or timed out (e.g. ISP block); fall back to system proxy and retry once
-            YandexBypassProxy.Instance.ReportDirectFailure();
+            // Direct connection to Yandex failed or timed out (e.g. ISP block); record failure and retry via proxy if threshold tripped
             YandexBypassProxy.Instance.ReportDirectFailure();
             if (YandexBypassProxy.Instance.FallbackToProxy)
             {

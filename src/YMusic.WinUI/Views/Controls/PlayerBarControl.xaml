@@ -12,15 +12,17 @@
     Loaded="UserControl_Loaded"
     mc:Ignorable="d">
 
-    <Grid Height="88"
+    <Grid x:Name="RootPlayerBarGrid"
+          Height="88"
           Padding="16,4,16,6"
           BorderThickness="0,1,0,0"
           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-          Background="{ThemeResource LayerFillColorDefaultBrush}">
-        
+          Background="{ThemeResource LayerFillColorDefaultBrush}"
+          SizeChanged="RootPlayerBarGrid_SizeChanged">
+
         <Grid.ColumnDefinitions>
             <!-- Left: Current Track Details -->
-            <ColumnDefinition Width="320" />
+            <ColumnDefinition x:Name="LeftTrackColumn" Width="320" />
             <!-- Center: Controls & Seek Bar -->
             <ColumnDefinition Width="*" />
             <!-- Right: Volume & Extra -->

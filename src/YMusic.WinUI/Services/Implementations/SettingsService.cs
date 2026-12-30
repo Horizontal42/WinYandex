@@ -13,6 +13,8 @@ public sealed class SettingsService : ISettingsService
     private readonly object _lock = new();
     private readonly IYandexMusicService _musicService;
     private AppSettings _settings = new();
+    private System.Threading.Timer? _saveDebounceTimer;
+    private bool _isDirty;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -785,10 +787,30 @@ public sealed class SettingsService : ISettingsService
     {
         lock (_lock)
         {
+            _isDirty = true;
+            if (_saveDebounceTimer == null)
+            {
+                _saveDebounceTimer = new System.Threading.Timer(_ => Flush(), null, 350, Timeout.Infinite);
+            }
+            else
+            {
+                _saveDebounceTimer.Change(350, Timeout.Infinite);
+            }
+        }
+    }
+
+    public void Flush()
+    {
+        lock (_lock)
+        {
+            if (!_isDirty) return;
+            _isDirty = false;
             try
             {
                 string json = JsonSerializer.Serialize(_settings, JsonOptions);
-                File.WriteAllText(_filePath, json);
+                string tmpPath = _filePath + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, _filePath, overwrite: true);
             }
             catch (Exception ex)
             {

@@ -11,9 +11,11 @@ public sealed partial class PlayerBarControl : UserControl
 {
     public PlayerBarViewModel ViewModel { get; }
 
+    private static readonly Windows.UI.ViewManagement.UISettings UiSettings = new();
+
     private void OnCoverOpened(object sender, RoutedEventArgs args)
     {
-        if (sender is not Image image || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
+        if (sender is not Image image || !UiSettings.AnimationsEnabled) return;
         var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(image);
         var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0f, 0f);
@@ -38,6 +40,28 @@ public sealed partial class PlayerBarControl : UserControl
     private void UserControl_Loaded(object sender, RoutedEventArgs e)
     {
         Bindings.Update();
+        UpdateResponsiveLayout(RootPlayerBarGrid.ActualWidth);
+    }
+
+    private void RootPlayerBarGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateResponsiveLayout(e.NewSize.Width);
+    }
+
+    private void UpdateResponsiveLayout(double width)
+    {
+        if (width <= 0) return;
+        bool narrow = width < 960;
+        double leftWidth = narrow ? 220 : 320;
+        if (Math.Abs(LeftTrackColumn.Width.Value - leftWidth) > 0.5)
+        {
+            LeftTrackColumn.Width = new GridLength(leftWidth);
+        }
+        double volMaxWidth = narrow ? 64 : 180;
+        if (Math.Abs(VolumeSlider.MaxWidth - volMaxWidth) > 0.5)
+        {
+            VolumeSlider.MaxWidth = volMaxWidth;
+        }
     }
 
     private void VolumeContainer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)

@@ -70,41 +70,45 @@ public static class Program
 
     private static bool DecideRedirection()
     {
+        List<Process>? existingProcesses = null;
         try
         {
-            var currentProcess = Process.GetCurrentProcess();
-            var existingProcesses = Process.GetProcessesByName(currentProcess.ProcessName)
+            using var currentProcess = Process.GetCurrentProcess();
+            existingProcesses = Process.GetProcessesByName(currentProcess.ProcessName)
                 .Where(p => p.Id != currentProcess.Id)
                 .ToList();
 
             // 1. Clean up any dead/hung zombie processes if they are not responding
-            foreach (var proc in existingProcesses)
+            if (existingProcesses.Count > 0)
             {
-                try
+                var aliveProcesses = new List<Process>(existingProcesses.Count);
+                foreach (var proc in existingProcesses)
                 {
-                    if (!proc.Responding)
+                    try
                     {
-                        Debug.WriteLine($"[Program] Killing hung zombie process {proc.Id}...");
-                        proc.Kill();
-                        proc.WaitForExit(1000);
+                        if (!proc.Responding)
+                        {
+                            Debug.WriteLine($"[Program] Killing hung zombie process {proc.Id}...");
+                            proc.Kill();
+                            proc.WaitForExit(1000);
+                            proc.Dispose();
+                        }
+                        else
+                        {
+                            aliveProcesses.Add(proc);
+                        }
+                    }
+                    catch
+                    {
+                        proc.Dispose();
                     }
                 }
-                catch { }
-                finally { proc.Dispose(); }
-            }
-
-            existingProcesses = Process.GetProcessesByName(currentProcess.ProcessName)
-                .Where(p => p.Id != currentProcess.Id)
-                .ToList();
-            int remainingCount = existingProcesses.Count;
-            foreach (var proc in existingProcesses)
-            {
-                proc.Dispose();
+                existingProcesses = aliveProcesses;
             }
 
             // If no other process of this app is running, any existing AppInstance registration is stale.
             // Reset and become the main instance immediately without attempting a false redirect.
-            if (remainingCount == 0)
+            if (existingProcesses.Count == 0)
             {
                 try
                 {
@@ -168,6 +172,16 @@ public static class Program
         {
             Debug.WriteLine($"[Program] DecideRedirection error: {ex}");
             return false;
+        }
+        finally
+        {
+            if (existingProcesses != null)
+            {
+                foreach (var proc in existingProcesses)
+                {
+                    try { proc.Dispose(); } catch { }
+                }
+            }
         }
     }
 

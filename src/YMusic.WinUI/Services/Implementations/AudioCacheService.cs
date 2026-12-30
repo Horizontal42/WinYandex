@@ -55,6 +55,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
     private readonly object _lock = new();
     private AudioCacheMetadata _metadata = new();
+    private readonly ConcurrentDictionary<string, byte> _cachedIds = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeDownloads = new();
     private readonly SemaphoreSlim _downloadSemaphore = new(2, 2);
     private readonly HttpClient _httpClient;
@@ -134,9 +135,13 @@ public sealed class AudioCacheService : IAudioCacheService
         };
         _saveDebounceTimer.Elapsed += (_, _) => FlushIndexIfDirty();
 
-        LoadIndexAndSelfHeal();
-
         _settingsService.SettingChanged += OnSettingChanged;
+
+        _ = Task.Run(() =>
+        {
+            LoadIndexAndSelfHeal();
+            NotifyCacheUpdated();
+        });
     }
 
     public async Task<bool> ChangeCacheLocationAsync(string? newLocation, bool moveExistingFiles = true)
@@ -237,7 +242,7 @@ public sealed class AudioCacheService : IAudioCacheService
     {
         if (propName == nameof(ISettingsService.CacheSizeLimitMb))
         {
-            EnforceCacheLimit();
+            _ = Task.Run(EnforceCacheLimit);
         }
     }
 
@@ -326,6 +331,11 @@ public sealed class AudioCacheService : IAudioCacheService
             }
 
             EnforceCacheLimitLocked();
+            _cachedIds.Clear();
+            foreach (var key in _metadata.Entries.Keys)
+            {
+                _cachedIds.TryAdd(key, 0);
+            }
         }
     }
 
@@ -381,9 +391,13 @@ public sealed class AudioCacheService : IAudioCacheService
 
                 // If file disappeared, prune entry
                 _metadata.Entries.Remove(trackId);
+                _cachedIds.TryRemove(trackId, out _);
                 _isDirty = true;
-                _saveDebounceTimer.Stop();
-                _saveDebounceTimer.Start();
+                if (!_isDisposed)
+                {
+                    _saveDebounceTimer.Stop();
+                    _saveDebounceTimer.Start();
+                }
             }
         }
 
@@ -397,10 +411,7 @@ public sealed class AudioCacheService : IAudioCacheService
             return false;
         }
 
-        lock (_lock)
-        {
-            return _metadata.Entries.ContainsKey(trackId);
-        }
+        return _cachedIds.ContainsKey(trackId);
     }
 
     public void EnqueueDownload(string trackId, string streamUrl, StreamAudioQuality? quality)
@@ -550,6 +561,7 @@ public sealed class AudioCacheService : IAudioCacheService
                     File.Move(tempFullPath, targetFullPath);
 
                     _metadata.Entries[trackId] = entry;
+                    _cachedIds.TryAdd(trackId, 0);
                     EnforceCacheLimitLocked();
                     SaveIndexLocked();
                 }
@@ -613,6 +625,7 @@ public sealed class AudioCacheService : IAudioCacheService
                 }
 
                 _metadata.Entries.Clear();
+                _cachedIds.Clear();
                 SaveIndexLocked();
             }
 
@@ -643,20 +656,27 @@ public sealed class AudioCacheService : IAudioCacheService
 
     public void EnforceCacheLimit()
     {
+        bool evicted;
         lock (_lock)
         {
-            EnforceCacheLimitLocked();
-            SaveIndexLocked();
+            evicted = EnforceCacheLimitLocked();
+            if (evicted)
+            {
+                SaveIndexLocked();
+            }
         }
-        NotifyCacheUpdated();
+        if (evicted)
+        {
+            NotifyCacheUpdated();
+        }
     }
 
-    private void EnforceCacheLimitLocked()
+    private bool EnforceCacheLimitLocked()
     {
         int limitMb = _settingsService.CacheSizeLimitMb;
         if (limitMb <= 0)
         {
-            return; // 0 = unlimited
+            return false; // 0 = unlimited
         }
 
         long limitBytes = (long)limitMb * 1024 * 1024;
@@ -664,7 +684,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
         if (totalBytes <= limitBytes)
         {
-            return;
+            return false;
         }
 
         // Cushion target: trim down to 85% of limit to prevent constant eviction
@@ -709,7 +729,10 @@ public sealed class AudioCacheService : IAudioCacheService
         foreach (var key in evictedKeys)
         {
             _metadata.Entries.Remove(key);
+            _cachedIds.TryRemove(key, out _);
         }
+
+        return evictedKeys.Count > 0;
     }
 
     private void SaveIndexLocked()
@@ -771,6 +794,7 @@ public sealed class AudioCacheService : IAudioCacheService
             try { kvp.Value.Cancel(); } catch { }
         }
         _activeDownloads.Clear();
+        _downloadSemaphore.Dispose();
         if (_ownsHttpClient)
         {
             _httpClient.Dispose();

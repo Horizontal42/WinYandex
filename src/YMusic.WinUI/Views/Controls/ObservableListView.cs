@@ -14,10 +14,15 @@ public sealed class ObservableListView : ListView
     {
         base.OnApplyTemplate();
 
+        if (InnerScrollViewer != null)
+        {
+            InnerScrollViewer.ViewChanged -= OnScrollViewChanged;
+            InnerScrollViewer = null;
+        }
+
         if (GetTemplateChild("ScrollViewer") is ScrollViewer sv)
         {
             InnerScrollViewer = sv;
-            sv.ViewChanged -= OnScrollViewChanged;
             sv.ViewChanged += OnScrollViewChanged;
         }
     }

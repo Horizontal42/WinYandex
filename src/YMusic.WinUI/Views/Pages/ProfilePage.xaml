@@ -158,7 +158,7 @@
             <!-- ========================================== -->
             <!-- 1. USER PROFILE SECTION                   -->
             <!-- ========================================== -->
-            <StackPanel Spacing="16" Visibility="{x:Bind ViewModel.ShowProfileSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel x:Name="ProfileSectionPanel" Spacing="16" x:Load="{x:Bind ViewModel.ShowProfileSection, Mode=OneWay}">
                 <!-- Logged In Card -->
                 <Border Visibility="{x:Bind ViewModel.IsLoggedIn, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                         Padding="24"
@@ -388,7 +388,7 @@
             <!-- ========================================== -->
             <!-- 2. AUDIO & PLAYBACK SETTINGS              -->
             <!-- ========================================== -->
-            <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.ShowAudioSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel x:Name="AudioSectionPanel" Spacing="12" x:Load="{x:Bind ViewModel.ShowAudioSection, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xEC4F;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                     <TextBlock Text="{x:Bind ViewModel.AudioSectionTitle, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" />
@@ -523,7 +523,7 @@
             <!-- ========================================== -->
             <!-- 4. INTEGRATIONS                           -->
             <!-- ========================================== -->
-            <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.ShowIntegrationsSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel x:Name="IntegrationsSectionPanel" Spacing="12" x:Load="{x:Bind ViewModel.ShowIntegrationsSection, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xEB51;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                     <TextBlock Text="{x:Bind ViewModel.IntegrationsSectionTitle, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" />
@@ -827,7 +827,7 @@
             <!-- ========================================== -->
             <!-- 5. SYSTEM & GENERAL SETTINGS              -->
             <!-- ========================================== -->
-            <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.ShowSystemSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel x:Name="SystemSectionPanel" Spacing="12" x:Load="{x:Bind ViewModel.ShowSystemSection, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE713;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                     <TextBlock Text="{x:Bind ViewModel.CategorySystemText, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" />
@@ -956,7 +956,7 @@
                             <StackPanel Spacing="12"
                                         Visibility="{x:Bind ViewModel.IsSloplessEnabled, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                         Padding="0,6,0,0">
-                                <MenuFlyoutSeparator Margin="0,0,0,6" />
+                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,6" />
 
                                 <!-- Behavior Option -->
                                 <Grid>
@@ -1096,7 +1096,7 @@
             <!-- ========================================== -->
             <!-- 3. APPEARANCE & CUSTOMIZATION             -->
             <!-- ========================================== -->
-            <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.ShowAppearanceSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel x:Name="AppearanceSectionPanel" Spacing="12" x:Load="{x:Bind ViewModel.ShowAppearanceSection, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE790;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                     <TextBlock Text="{x:Bind ViewModel.AppearanceSectionTitle, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" />
@@ -1265,7 +1265,7 @@
                                                                 ToolTipService.ToolTip="{x:Bind PreviewTooltip, Mode=OneWay}"
                                                                 Visibility="{x:Bind HasPreview, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                                             <Border.Background>
-                                                                <ImageBrush ImageSource="{x:Bind PreviewUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}"
+                                                                <ImageBrush ImageSource="{x:Bind PreviewUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=240}"
                                                                             Stretch="UniformToFill" />
                                                             </Border.Background>
                                                         </Border>
@@ -1703,7 +1703,7 @@
             <!-- ========================================== -->
             <!-- 6. STORAGE & DATA MANAGEMENT              -->
             <!-- ========================================== -->
-            <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.ShowStorageSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel x:Name="StorageSectionPanel" Spacing="12" x:Load="{x:Bind ViewModel.ShowStorageSection, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE8B7;" FontSize="18" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                     <TextBlock Text="{x:Bind ViewModel.StorageSectionTitle, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" />
@@ -1905,7 +1905,7 @@
             <!-- 7. ABOUT & UPDATES                        -->
             <!-- ========================================== -->
             <Border x:Name="AboutAndUpdatesSection"
-                    Visibility="{x:Bind ViewModel.ShowAboutSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                    x:Load="{x:Bind ViewModel.ShowAboutSection, Mode=OneWay}"
                     Padding="20" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel Spacing="16">
                     <Grid>

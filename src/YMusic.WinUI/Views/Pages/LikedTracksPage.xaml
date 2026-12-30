@@ -206,7 +206,7 @@
                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                   HorizontalAlignment="Center"
                                                   VerticalAlignment="Center" />
-                                        <Image Source="{x:Bind ThumbnailUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                        <Image Source="{x:Bind ThumbnailUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}" Stretch="UniformToFill" />
 
                                         <!-- Equalizer Playing Overlay -->
                                         <Grid Visibility="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -221,9 +221,9 @@
 
                                 <!-- Title & Artist -->
                                 <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                    <Grid VerticalAlignment="Center">
+                                    <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                            <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />

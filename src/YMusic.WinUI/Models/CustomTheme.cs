@@ -58,21 +58,38 @@ public sealed class CustomTheme
     [JsonIgnore]
     public string DirectoryPath => string.IsNullOrEmpty(FilePath) ? string.Empty : Path.GetDirectoryName(FilePath) ?? string.Empty;
 
+    private string? _resolvedBackgroundImagePath;
+    private bool _backgroundPathResolved;
+    private string? _resolvedPreviewImagePath;
+    private bool _previewPathResolved;
+
     [JsonIgnore]
     public string? ResolvedBackgroundImagePath
     {
         get
         {
-            if (string.IsNullOrWhiteSpace(BackgroundImage)) return null;
+            if (_backgroundPathResolved) return _resolvedBackgroundImagePath;
+            _backgroundPathResolved = true;
+            if (string.IsNullOrWhiteSpace(BackgroundImage))
+            {
+                _resolvedBackgroundImagePath = null;
+                return null;
+            }
             if (Path.IsPathRooted(BackgroundImage) && File.Exists(BackgroundImage))
             {
-                return BackgroundImage;
+                _resolvedBackgroundImagePath = BackgroundImage;
+                return _resolvedBackgroundImagePath;
             }
             if (!string.IsNullOrEmpty(DirectoryPath))
             {
                 string combined = Path.Combine(DirectoryPath, BackgroundImage);
-                if (File.Exists(combined)) return combined;
+                if (File.Exists(combined))
+                {
+                    _resolvedBackgroundImagePath = combined;
+                    return _resolvedBackgroundImagePath;
+                }
             }
+            _resolvedBackgroundImagePath = null;
             return null;
         }
     }
@@ -82,13 +99,24 @@ public sealed class CustomTheme
     {
         get
         {
-            if (string.IsNullOrEmpty(DirectoryPath)) return null;
+            if (_previewPathResolved) return _resolvedPreviewImagePath;
+            _previewPathResolved = true;
+            if (string.IsNullOrEmpty(DirectoryPath))
+            {
+                _resolvedPreviewImagePath = null;
+                return null;
+            }
             foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".webp" })
             {
                 string previewPath = Path.Combine(DirectoryPath, $"preview{ext}");
-                if (File.Exists(previewPath)) return previewPath;
+                if (File.Exists(previewPath))
+                {
+                    _resolvedPreviewImagePath = previewPath;
+                    return _resolvedPreviewImagePath;
+                }
             }
-            return ResolvedBackgroundImagePath;
+            _resolvedPreviewImagePath = ResolvedBackgroundImagePath;
+            return _resolvedPreviewImagePath;
         }
     }
 

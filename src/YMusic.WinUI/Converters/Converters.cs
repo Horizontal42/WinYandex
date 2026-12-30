@@ -16,7 +16,23 @@ public sealed class StringToImageSourceConverter : IValueConverter
         {
             if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                return new BitmapImage(uri);
+                var bmp = new BitmapImage(uri);
+                int decodePx = 0;
+                if (parameter is int i && i > 0)
+                {
+                    decodePx = i;
+                }
+                else if (parameter is string s && int.TryParse(s, out int parsed) && parsed > 0)
+                {
+                    decodePx = parsed;
+                }
+
+                if (decodePx > 0)
+                {
+                    bmp.DecodePixelWidth = decodePx;
+                    bmp.DecodePixelType = DecodePixelType.Logical;
+                }
+                return bmp;
             }
         }
 
@@ -31,14 +47,17 @@ public sealed class StringToImageSourceConverter : IValueConverter
 
 public sealed class BoolToAccentBrushConverter : IValueConverter
 {
+    private static readonly SolidColorBrush FallbackBrush = new(Windows.UI.Color.FromArgb(255, 255, 204, 0));
+    private static readonly SolidColorBrush SecondaryFallbackBrush = new(Windows.UI.Color.FromArgb(180, 255, 255, 255));
+
     public object Convert(object value, Type targetType, object parameter, string language)
     {
         if (value is bool b && b)
         {
-            return (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+            return Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var a) && a is Brush ab ? ab : FallbackBrush;
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var s) && s is Brush sb ? sb : SecondaryFallbackBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -49,14 +68,17 @@ public sealed class BoolToAccentBrushConverter : IValueConverter
 
 public sealed class RepeatToAccentBrushConverter : IValueConverter
 {
+    private static readonly SolidColorBrush FallbackBrush = new(Windows.UI.Color.FromArgb(255, 255, 204, 0));
+    private static readonly SolidColorBrush SecondaryFallbackBrush = new(Windows.UI.Color.FromArgb(180, 255, 255, 255));
+
     public object Convert(object value, Type targetType, object parameter, string language)
     {
         if (value is RepeatMode mode && mode != RepeatMode.None)
         {
-            return (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+            return Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var a) && a is Brush ab ? ab : FallbackBrush;
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var s) && s is Brush sb ? sb : SecondaryFallbackBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -187,6 +209,7 @@ public sealed class SecondsToTimeConverter : IValueConverter
 public sealed class BoolToLikeBrushConverter : IValueConverter
 {
     private static readonly SolidColorBrush LikedBrush = new(Windows.UI.Color.FromArgb(255, 255, 64, 129));
+    private static readonly SolidColorBrush SecondaryFallbackBrush = new(Windows.UI.Color.FromArgb(180, 255, 255, 255));
 
     public object Convert(object value, Type targetType, object parameter, string language)
     {
@@ -195,7 +218,7 @@ public sealed class BoolToLikeBrushConverter : IValueConverter
             return LikedBrush;
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var s) && s is Brush sb ? sb : SecondaryFallbackBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -308,6 +331,8 @@ public sealed class BoolToTrackHighlightBrushConverter : IValueConverter
 {
     private static readonly SolidColorBrush FallbackHighlightBrush = new(Windows.UI.Color.FromArgb(28, 255, 255, 255));
     private static readonly SolidColorBrush TransparentBrush = new(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+    private static Windows.UI.Color _cachedAccentColor;
+    private static SolidColorBrush? _cachedAccentHighlightBrush;
 
     public object Convert(object value, Type targetType, object parameter, string language)
     {
@@ -315,11 +340,21 @@ public sealed class BoolToTrackHighlightBrushConverter : IValueConverter
         {
             if (Application.Current.Resources.TryGetValue("SystemAccentColor", out var accentObj) && accentObj is Windows.UI.Color c)
             {
-                return new SolidColorBrush(Windows.UI.Color.FromArgb(32, c.R, c.G, c.B));
+                if (_cachedAccentHighlightBrush == null || _cachedAccentColor != c)
+                {
+                    _cachedAccentColor = c;
+                    _cachedAccentHighlightBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(32, c.R, c.G, c.B));
+                }
+                return _cachedAccentHighlightBrush;
             }
             if (Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var accentBrush) && accentBrush is SolidColorBrush scb)
             {
-                return new SolidColorBrush(Windows.UI.Color.FromArgb(32, scb.Color.R, scb.Color.G, scb.Color.B));
+                if (_cachedAccentHighlightBrush == null || _cachedAccentColor != scb.Color)
+                {
+                    _cachedAccentColor = scb.Color;
+                    _cachedAccentHighlightBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(32, scb.Color.R, scb.Color.G, scb.Color.B));
+                }
+                return _cachedAccentHighlightBrush;
             }
             if (Application.Current.Resources.TryGetValue("SubtleFillColorSecondaryBrush", out var brush) && brush is Brush b)
             {
@@ -566,24 +601,20 @@ public sealed class BoolToSubtleHighlightBrushConverter : IValueConverter
 
 public sealed class ActiveLyricToForegroundConverter : IValueConverter
 {
+    private static readonly SolidColorBrush ActiveBrush = new(Windows.UI.Color.FromArgb(255, 255, 255, 255));
+    private static readonly SolidColorBrush PastBrush = new(Windows.UI.Color.FromArgb(120, 255, 255, 255));
+    private static readonly SolidColorBrush FutureBrush = new(Windows.UI.Color.FromArgb(215, 255, 255, 255));
+
     public object Convert(object value, Type targetType, object parameter, string language)
     {
         if (value is LyricLine line)
         {
-            if (line.IsActive)
-            {
-                return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
-            }
-
-            if (line.IsPast)
-            {
-                return new SolidColorBrush(Windows.UI.Color.FromArgb(120, 255, 255, 255));
-            }
-
-            return new SolidColorBrush(Windows.UI.Color.FromArgb(215, 255, 255, 255));
+            if (line.IsActive) return ActiveBrush;
+            if (line.IsPast) return PastBrush;
+            return FutureBrush;
         }
 
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
+        return ActiveBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -595,6 +626,7 @@ public sealed class ActiveLyricToForegroundConverter : IValueConverter
 public sealed class BoolToPreSaveBadgeBackgroundConverter : IValueConverter
 {
     private static readonly SolidColorBrush PreSaveBrush = new(Windows.UI.Color.FromArgb(42, 139, 92, 246));
+    private static readonly SolidColorBrush FallbackBrush = new(Windows.UI.Color.FromArgb(20, 255, 255, 255));
 
     public object Convert(object value, Type targetType, object parameter, string language)
     {
@@ -603,7 +635,7 @@ public sealed class BoolToPreSaveBadgeBackgroundConverter : IValueConverter
             return PreSaveBrush;
         }
 
-        return (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("SubtleFillColorSecondaryBrush", out var res) && res is Brush br ? br : FallbackBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotImplementedException();
@@ -612,6 +644,7 @@ public sealed class BoolToPreSaveBadgeBackgroundConverter : IValueConverter
 public sealed class BoolToPreSaveBadgeForegroundConverter : IValueConverter
 {
     private static readonly SolidColorBrush LavenderBrush = new(Windows.UI.Color.FromArgb(255, 196, 181, 253));
+    private static readonly SolidColorBrush FallbackBrush = new(Windows.UI.Color.FromArgb(180, 255, 255, 255));
 
     public object Convert(object value, Type targetType, object parameter, string language)
     {
@@ -620,7 +653,7 @@ public sealed class BoolToPreSaveBadgeForegroundConverter : IValueConverter
             return LavenderBrush;
         }
 
-        return (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        return Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var res) && res is Brush br ? br : FallbackBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotImplementedException();
@@ -647,14 +680,27 @@ public sealed class BoolToPreSaveBadgeBorderConverter : IValueConverter
 
 public sealed class HexToBrushConverter : IValueConverter
 {
+    private static readonly SolidColorBrush TransparentBrush = new(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+    private static readonly Dictionary<string, SolidColorBrush> Cache = new(StringComparer.OrdinalIgnoreCase);
+
     public object Convert(object value, Type targetType, object parameter, string language)
     {
         if (value is string hex && !string.IsNullOrWhiteSpace(hex))
         {
+            if (Cache.TryGetValue(hex, out var cached))
+            {
+                return cached;
+            }
             var col = YMusic.WinUI.Services.Implementations.ThemeService.ParseHex(hex);
-            return new SolidColorBrush(col);
+            var brush = new SolidColorBrush(col);
+            if (Cache.Count > 128)
+            {
+                Cache.Clear();
+            }
+            Cache[hex] = brush;
+            return brush;
         }
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        return TransparentBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotImplementedException();

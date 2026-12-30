@@ -20,6 +20,8 @@ public sealed partial class MiniEqualizerControl : UserControl
         set => SetValue(IsPlayingProperty, value);
     }
 
+    private long _visibilityCallbackToken;
+
     public MiniEqualizerControl()
     {
         InitializeComponent();
@@ -29,11 +31,20 @@ public sealed partial class MiniEqualizerControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_visibilityCallbackToken == 0)
+        {
+            _visibilityCallbackToken = RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateAnimationState());
+        }
         UpdateAnimationState();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (_visibilityCallbackToken != 0)
+        {
+            UnregisterPropertyChangedCallback(VisibilityProperty, _visibilityCallbackToken);
+            _visibilityCallbackToken = 0;
+        }
         try
         {
             BarsStoryboard?.Stop();
@@ -55,7 +66,7 @@ public sealed partial class MiniEqualizerControl : UserControl
     {
         if (BarsStoryboard == null) return;
 
-        if (IsPlaying)
+        if (IsPlaying && IsLoaded && Visibility == Visibility.Visible)
         {
             try
             {

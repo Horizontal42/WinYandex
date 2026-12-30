@@ -168,6 +168,10 @@ public sealed class SpotifyImportService : ISpotifyImportService
 
             return new SpotifyPlaylistData(id, entityType, title, description, coverUrl, tracks);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Debug.WriteLine($"[SpotifyImport] Error fetching playlist: {ex.Message}");

@@ -30,11 +30,11 @@ public sealed partial class SearchViewModel : BaseViewModel
     private string? _resultsQuery;
     private int _loadMoreRequestId;
 
-    public ObservableCollection<Track> Tracks { get; } = new();
+    public BulkObservableCollection<Track> Tracks { get; } = new();
     public ObservableCollection<Track> TopTracks { get; } = new();
-    public ObservableCollection<Artist> Artists { get; } = new();
-    public ObservableCollection<Album> Albums { get; } = new();
-    public ObservableCollection<Playlist> Playlists { get; } = new();
+    public BulkObservableCollection<Artist> Artists { get; } = new();
+    public BulkObservableCollection<Album> Albums { get; } = new();
+    public BulkObservableCollection<Playlist> Playlists { get; } = new();
     public ObservableCollection<string> RecentQueries { get; } = new();
     public ObservableCollection<string> SuggestionChips { get; } = new();
 
@@ -120,7 +120,18 @@ public sealed partial class SearchViewModel : BaseViewModel
     private bool _hasBestResultPreviewCovers;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAllTab))]
+    [NotifyPropertyChangedFor(nameof(IsTracksTab))]
+    [NotifyPropertyChangedFor(nameof(IsArtistsTab))]
+    [NotifyPropertyChangedFor(nameof(IsAlbumsTab))]
+    [NotifyPropertyChangedFor(nameof(IsPlaylistsTab))]
     private int _selectedTabIndex; // 0: All, 1: Tracks, 2: Artists, 3: Albums, 4: Playlists
+
+    public bool IsAllTab => SelectedTabIndex == 0;
+    public bool IsTracksTab => SelectedTabIndex == 1;
+    public bool IsArtistsTab => SelectedTabIndex == 2;
+    public bool IsAlbumsTab => SelectedTabIndex == 3;
+    public bool IsPlaylistsTab => SelectedTabIndex == 4;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TracksTabHeader))]
@@ -498,9 +509,10 @@ public sealed partial class SearchViewModel : BaseViewModel
             }
             catch { }
 
-            // 3. If search result contains artists, check their brief-info for upcoming albums
+            // 3. If search result contains artists, check their brief-info for upcoming albums (in parallel)
             var candidateArtists = new List<Artist>();
-            if (result?.Best?.Type == "artist" && result.Best.Artist != null)
+            var candidateIds = new HashSet<long>();
+            if (result?.Best?.Type == "artist" && result.Best.Artist != null && candidateIds.Add(result.Best.Artist.Id))
             {
                 candidateArtists.Add(result.Best.Artist);
             }
@@ -508,16 +520,20 @@ public sealed partial class SearchViewModel : BaseViewModel
             {
                 foreach (var a in result.Artists.Results.Take(3))
                 {
-                    if (candidateArtists.All(c => c.Id != a.Id)) candidateArtists.Add(a);
+                    if (candidateIds.Add(a.Id)) candidateArtists.Add(a);
                 }
             }
 
-            foreach (var artist in candidateArtists)
+            if (candidateArtists.Count > 0 && !token.IsCancellationRequested)
             {
-                if (token.IsCancellationRequested) break;
-                try
+                var briefTasks = candidateArtists.Select(async artist =>
                 {
-                    var brief = await _musicService.GetArtistBriefInfoAsync(artist.Id, token).ConfigureAwait(false);
+                    try { return await _musicService.GetArtistBriefInfoAsync(artist.Id, token).ConfigureAwait(false); }
+                    catch { return null; }
+                }).ToList();
+                var briefs = await Task.WhenAll(briefTasks).ConfigureAwait(false);
+                foreach (var brief in briefs)
+                {
                     if (brief?.UpcomingAlbum != null)
                     {
                         TryAddUpcomingAlbum(brief.UpcomingAlbum);
@@ -530,17 +546,17 @@ public sealed partial class SearchViewModel : BaseViewModel
                         }
                     }
                 }
-                catch { }
             }
 
             if (token.IsCancellationRequested || matchingUpcomingAlbums.Count == 0) return;
             RunOnUi(() =>
             {
                 if (token.IsCancellationRequested) return;
+                var existingAlbumIds = new HashSet<long>(Albums.Select(a => a.Id));
                 // Add matching pre-save albums to Albums collection!
                 foreach (var upcomingAlbum in matchingUpcomingAlbums)
                 {
-                    if (Albums.All(a => a.Id != upcomingAlbum.Id))
+                    if (existingAlbumIds.Add(upcomingAlbum.Id))
                     {
                         AlbumsTotal++;
                         bool isCloseTitleMatch = !string.IsNullOrWhiteSpace(upcomingAlbum.Title) &&
@@ -923,15 +939,21 @@ public sealed partial class SearchViewModel : BaseViewModel
 
     private void SaveRecentQueries()
     {
-        try
+        var snapshot = RecentQueries.ToList();
+        _ = Task.Run(() =>
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(appData, "YMusic");
-            Directory.CreateDirectory(dir);
-            string filePath = Path.Combine(dir, "recent_searches.json");
-            string json = JsonSerializer.Serialize(RecentQueries);
-            File.WriteAllText(filePath, json);
-        }
-        catch { }
+            try
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string dir = Path.Combine(appData, "YMusic");
+                Directory.CreateDirectory(dir);
+                string filePath = Path.Combine(dir, "recent_searches.json");
+                string json = JsonSerializer.Serialize(snapshot);
+                string tmpPath = filePath + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, filePath, overwrite: true);
+            }
+            catch { }
+        });
     }
 }

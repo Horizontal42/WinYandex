@@ -314,8 +314,9 @@
                     </StackPanel>
 
                     <!-- TAB 0: ALL OVERVIEW -->
-                    <StackPanel Spacing="32"
-                                Visibility="{x:Bind ViewModel.SelectedTabIndex, Mode=OneWay, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=0}">
+                    <StackPanel x:Name="AllTabPanel"
+                                Spacing="32"
+                                x:Load="{x:Bind ViewModel.IsAllTab, Mode=OneWay}">
 
                         <!-- Top Section: Best Match & Top Tracks Split -->
                         <Grid ColumnSpacing="24">
@@ -362,7 +363,7 @@
                                                 <TextBlock Text="{x:Bind ViewModel.BestResult.TypeBadge, Mode=OneWay}"
                                                            FontSize="11"
                                                            FontWeight="Bold"
-                                                           Foreground="#FFFFFF" />
+                                                           Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                                             </Border>
                                         </Grid>
 
@@ -399,7 +400,7 @@
                                                                 BorderThickness="1"
                                                                 ToolTipService.ToolTip="{x:Bind Title}">
                                                             <Grid>
-                                                                <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}}"
+                                                                <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=44}"
                                                                        Stretch="UniformToFill" />
                                                             </Grid>
                                                         </Border>
@@ -457,7 +458,7 @@
                                                     <!-- Thumbnail -->
                                                     <Border Grid.Column="1" Width="40" Height="40" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                                         <Grid>
-                                                            <Image Source="{x:Bind ThumbnailUrl, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                                            <Image Source="{x:Bind ThumbnailUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}" Stretch="UniformToFill" />
                                                             <Grid Visibility="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                   Background="#99000000" CornerRadius="6">
                                                                 <controls:MiniEqualizerControl IsPlaying="{x:Bind IsPlaying, Mode=OneWay}"
@@ -468,9 +469,9 @@
 
                                                     <!-- Info -->
                                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                        <Grid VerticalAlignment="Center">
+                                                        <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                                             <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                                <ColumnDefinition Width="*" />
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="Auto" />
                                                             </Grid.ColumnDefinitions>
@@ -680,10 +681,14 @@
                     </StackPanel>
 
                     <!-- TAB 1: ALL TRACKS VIEW -->
-                    <StackPanel Spacing="16"
-                                Visibility="{x:Bind ViewModel.SelectedTabIndex, Mode=OneWay, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=1}">
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.Tracks, Mode=OneWay}">
-                            <ItemsControl.ItemTemplate>
+                    <StackPanel x:Name="TracksTabPanel"
+                                Spacing="16"
+                                x:Load="{x:Bind ViewModel.IsTracksTab, Mode=OneWay}">
+                        <ItemsRepeater ItemsSource="{x:Bind ViewModel.Tracks, Mode=OneWay}">
+                            <ItemsRepeater.Layout>
+                                <StackLayout />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Track">
                                     <Button Click="TrackRow_Click" Tag="{x:Bind}"
                                             Style="{StaticResource TrackRowButtonStyle}"
@@ -709,7 +714,7 @@
                                             <!-- Cover -->
                                             <Border Grid.Column="1" Width="48" Height="48" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                                 <Grid>
-                                                    <Image Source="{x:Bind ThumbnailUrl, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                                    <Image Source="{x:Bind ThumbnailUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=48}" Stretch="UniformToFill" />
                                                     <Grid Visibility="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                                           Background="#99000000" CornerRadius="6">
                                                         <controls:MiniEqualizerControl IsPlaying="{x:Bind IsPlaying, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -719,9 +724,9 @@
 
                                             <!-- Title & Artist -->
                                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                <Grid VerticalAlignment="Center">
+                                                <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                        <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
@@ -790,8 +795,8 @@
                                         </Grid>
                                     </Button>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
 
                         <!-- Load More Tracks Button -->
                         <Button Command="{x:Bind ViewModel.LoadMoreTracksCommand}"
@@ -808,56 +813,54 @@
                     </StackPanel>
 
                     <!-- TAB 2: ALL ARTISTS VIEW -->
-                    <StackPanel Spacing="16"
-                                Visibility="{x:Bind ViewModel.SelectedTabIndex, Mode=OneWay, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=2}">
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.Artists, Mode=OneWay}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <VariableSizedWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" ItemWidth="180" ItemHeight="230" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
+                    <StackPanel x:Name="ArtistsTabPanel"
+                                Spacing="16"
+                                x:Load="{x:Bind ViewModel.IsArtistsTab, Mode=OneWay}">
+                        <ItemsRepeater ItemsSource="{x:Bind ViewModel.Artists, Mode=OneWay}">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout Orientation="Horizontal" MinItemWidth="180" MinItemHeight="242" MinColumnSpacing="8" MinRowSpacing="8" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Artist">
                                     <Button Click="ArtistCard_Click" Tag="{x:Bind}"
-                                            Margin="8" Padding="16" CornerRadius="14"
+                                            Margin="6" Padding="12" CornerRadius="14"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                             helpers:CursorHelper.UseHandCursor="True">
-                                        <StackPanel Spacing="12" HorizontalAlignment="Center">
-                                            <Border Width="130" Height="130" CornerRadius="65" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                                <Image Source="{x:Bind AvatarUrl, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                        <StackPanel Spacing="10" HorizontalAlignment="Center">
+                                            <Border Width="118" Height="118" CornerRadius="59" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                                <Image Source="{x:Bind AvatarUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=160}" Stretch="UniformToFill" />
                                             </Border>
                                             <TextBlock Text="{x:Bind Name}" FontWeight="Bold" FontSize="15" TextTrimming="CharacterEllipsis" TextAlignment="Center" HorizontalAlignment="Center" />
                                             <TextBlock Text="{x:Bind GenresString}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
                     </StackPanel>
 
                     <!-- TAB 3: ALL ALBUMS VIEW -->
-                    <StackPanel Spacing="16"
-                                Visibility="{x:Bind ViewModel.SelectedTabIndex, Mode=OneWay, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=3}">
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.Albums, Mode=OneWay}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <VariableSizedWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" ItemWidth="190" ItemHeight="260" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
+                    <StackPanel x:Name="AlbumsTabPanel"
+                                Spacing="16"
+                                x:Load="{x:Bind ViewModel.IsAlbumsTab, Mode=OneWay}">
+                        <ItemsRepeater ItemsSource="{x:Bind ViewModel.Albums, Mode=OneWay}">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout Orientation="Horizontal" MinItemWidth="195" MinItemHeight="272" MinColumnSpacing="8" MinRowSpacing="8" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Album">
                                     <Button Click="AlbumCard_Click" Tag="{x:Bind}"
-                                            Margin="8" Padding="14" CornerRadius="14"
+                                            Margin="6" Padding="12" CornerRadius="14"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                             helpers:CursorHelper.UseHandCursor="True">
-                                        <StackPanel Spacing="10">
-                                            <Border Width="162" Height="162" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                        <StackPanel Spacing="8">
+                                            <Border Width="146" Height="146" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                                 <Grid>
-                                                    <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                                    <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=180}" Stretch="UniformToFill" />
                                                     <!-- Pre-save Badge Overlay -->
                                                     <Border HorizontalAlignment="Left"
                                                             VerticalAlignment="Top"
@@ -881,30 +884,29 @@
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
                     </StackPanel>
 
                     <!-- TAB 4: ALL PLAYLISTS VIEW -->
-                    <StackPanel Spacing="16"
-                                Visibility="{x:Bind ViewModel.SelectedTabIndex, Mode=OneWay, Converter={StaticResource NullToVisibilityConverter}, ConverterParameter=4}">
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <VariableSizedWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" ItemWidth="190" ItemHeight="260" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
+                    <StackPanel x:Name="PlaylistsTabPanel"
+                                Spacing="16"
+                                x:Load="{x:Bind ViewModel.IsPlaylistsTab, Mode=OneWay}">
+                        <ItemsRepeater ItemsSource="{x:Bind ViewModel.Playlists, Mode=OneWay}">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout Orientation="Horizontal" MinItemWidth="195" MinItemHeight="272" MinColumnSpacing="8" MinRowSpacing="8" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Playlist">
                                     <Button Click="PlaylistCard_Click" Tag="{x:Bind}"
-                                            Margin="8" Padding="14" CornerRadius="14"
+                                            Margin="6" Padding="12" CornerRadius="14"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                             helpers:CursorHelper.UseHandCursor="True">
-                                        <StackPanel Spacing="10">
-                                            <Border Width="162" Height="162" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                                <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}}" Stretch="UniformToFill" />
+                                        <StackPanel Spacing="8">
+                                            <Border Width="146" Height="146" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                                <Image Source="{x:Bind CoverUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=180}" Stretch="UniformToFill" />
                                             </Border>
                                             <TextBlock Text="{x:Bind Title}" FontWeight="Bold" FontSize="14" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{x:Bind OwnerName}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
@@ -912,8 +914,8 @@
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
                     </StackPanel>
 
                 </StackPanel>

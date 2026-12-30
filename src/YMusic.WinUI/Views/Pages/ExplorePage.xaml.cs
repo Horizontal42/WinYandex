@@ -41,8 +41,23 @@ public sealed partial class ExplorePage : Page
 
         ApplyInitialViewState();
 
-        ViewModel.PropertyChanged += (s, e) =>
-        {
+        Loaded += ExplorePage_Loaded;
+        Unloaded += ExplorePage_Unloaded;
+    }
+
+    private void ExplorePage_Loaded(object sender, RoutedEventArgs e)
+    {
+        ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+    }
+
+    private void ExplorePage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+    }
+
+    private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
             if (e.PropertyName == nameof(ExploreViewModel.IsDetailOpen))
             {
                 DispatcherQueue.TryEnqueue(() =>
@@ -106,7 +121,6 @@ public sealed partial class ExplorePage : Page
                     }
                 });
             }
-        };
     }
 
     private void ApplyInitialViewState()

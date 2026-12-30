@@ -55,15 +55,31 @@ public sealed partial class ShellViewModel : BaseViewModel
         ? Microsoft.UI.Xaml.Visibility.Visible
         : Microsoft.UI.Xaml.Visibility.Collapsed;
 
+    private string? _cachedThemePreviewUrl;
+    private Microsoft.UI.Xaml.Media.ImageSource? _cachedThemePreviewSource;
+
     public Microsoft.UI.Xaml.Media.ImageSource? ThemePreviewImageSource
     {
         get
         {
+            if (string.Equals(_cachedThemePreviewUrl, ThemePreviewImageUrl, StringComparison.Ordinal))
+            {
+                return _cachedThemePreviewSource;
+            }
+            _cachedThemePreviewUrl = ThemePreviewImageUrl;
             if (!string.IsNullOrWhiteSpace(ThemePreviewImageUrl) && Uri.TryCreate(ThemePreviewImageUrl, UriKind.Absolute, out var uri))
             {
-                return new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri);
+                _cachedThemePreviewSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri)
+                {
+                    DecodePixelWidth = 360,
+                    DecodePixelType = Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical
+                };
             }
-            return null;
+            else
+            {
+                _cachedThemePreviewSource = null;
+            }
+            return _cachedThemePreviewSource;
         }
     }
 

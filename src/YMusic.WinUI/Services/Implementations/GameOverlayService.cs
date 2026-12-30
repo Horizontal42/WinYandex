@@ -321,7 +321,7 @@ public sealed class GameOverlayService : IGameOverlayService
                 RemoveWindowSubclass(_mainWindowHandle, _subclassProc, (UIntPtr)SubclassId);
             }
 
-            App.MainDispatcherQueue?.TryEnqueue(() =>
+            if (App.MainDispatcherQueue?.HasThreadAccess == true)
             {
                 try
                 {
@@ -329,7 +329,19 @@ public sealed class GameOverlayService : IGameOverlayService
                     _overlayWindow = null;
                 }
                 catch { }
-            });
+            }
+            else
+            {
+                App.MainDispatcherQueue?.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        _overlayWindow?.Close();
+                        _overlayWindow = null;
+                    }
+                    catch { }
+                });
+            }
         }
         catch (Exception ex)
         {

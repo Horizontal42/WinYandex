@@ -87,11 +87,13 @@ public sealed partial class Playlist : ObservableObject
     [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public int Revision { get; set; } = 1;
 
-    [JsonPropertyName("title")]
-    public string Title { get; set; } = string.Empty;
+    [ObservableProperty]
+    [property: JsonPropertyName("title")]
+    private string _title = string.Empty;
 
-    [JsonPropertyName("description")]
-    public string? Description { get; set; }
+    [ObservableProperty]
+    [property: JsonPropertyName("description")]
+    private string? _description;
 
     [JsonPropertyName("trackCount")]
     public int TrackCount { get; set; }

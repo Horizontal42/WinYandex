@@ -84,7 +84,7 @@
                                                 Padding="6,2"
                                                 VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                <controls:MiniEqualizerControl IsPlaying="{x:Bind ViewModel.Wave.IsPlaying, Mode=OneWay}" Width="10" Height="10" />
+                                                <controls:MiniEqualizerControl IsPlaying="{x:Bind ViewModel.IsWavePlayingAndBrowseVisible, Mode=OneWay}" Width="10" Height="10" />
                                                 <TextBlock Text="{x:Bind ViewModel.WaveOnAirBadgeText, Mode=OneWay}"
                                                            FontSize="10"
                                                            FontWeight="Bold"
@@ -96,8 +96,7 @@
                                     <TextBlock Text="{x:Bind ViewModel.WaveSubtitleDisplay, Mode=OneWay}"
                                                FontSize="13"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               TextTrimming="CharacterEllipsis"
-                                               MaxWidth="580" />
+                                               TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -582,8 +581,11 @@
                                    FontWeight="SemiBold" />
                     </StackPanel>
 
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.ChartTracks, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.ChartTracks, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Track">
                                 <Button Click="ChartTrackRow_Click"
                                         Tag="{x:Bind}"
@@ -634,9 +636,9 @@
 
                                             <!-- Title & Artist -->
                                             <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                                <Grid VerticalAlignment="Center">
+                                                <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                        <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
@@ -724,8 +726,8 @@
                                     </Border>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
@@ -956,14 +958,7 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsStackPanel>
-                                <ItemsStackPanel.ChildrenTransitions>
-                                    <TransitionCollection>
-                                        <EntranceThemeTransition IsStaggeringEnabled="True" FromVerticalOffset="8" />
-                                        <AddDeleteThemeTransition />
-                                    </TransitionCollection>
-                                </ItemsStackPanel.ChildrenTransitions>
-                            </ItemsStackPanel>
+                            <ItemsStackPanel />
                         </ItemsPanelTemplate>
                     </ListView.ItemsPanel>
 
@@ -1022,9 +1017,9 @@
 
                                     <!-- Title & Artist -->
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <Grid VerticalAlignment="Center">
+                                        <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" MaxWidth="360" />
+                                                <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>

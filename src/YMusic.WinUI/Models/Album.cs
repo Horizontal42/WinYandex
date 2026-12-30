@@ -125,7 +125,15 @@ public sealed partial class Album : ObservableObject
             {
                 return !IsPreSave || (AvailablePartially == true);
             }
-            return AllTracks.Any(t => t.Available);
+            foreach (var vol in Volumes)
+            {
+                if (vol == null) continue;
+                foreach (var t in vol)
+                {
+                    if (t.Available) return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -250,25 +258,51 @@ public sealed partial class Album : ObservableObject
     [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
 
+    private int? _year;
+    private string? _releaseDate;
+    private DateTime? _cachedParsedReleaseDate;
+    private bool _parsedReleaseDateComputed;
+
     [JsonPropertyName("year")]
-    public int? Year { get; set; }
+    public int? Year
+    {
+        get => _year;
+        set
+        {
+            _year = value;
+            _parsedReleaseDateComputed = false;
+        }
+    }
 
     [JsonPropertyName("releaseDate")]
-    public string? ReleaseDate { get; set; }
+    public string? ReleaseDate
+    {
+        get => _releaseDate;
+        set
+        {
+            _releaseDate = value;
+            _parsedReleaseDateComputed = false;
+        }
+    }
 
     [JsonIgnore]
     public DateTime? ParsedReleaseDate
     {
         get
         {
-            if (!string.IsNullOrWhiteSpace(ReleaseDate) && DateTime.TryParse(ReleaseDate, out var dt))
+            if (_parsedReleaseDateComputed) return _cachedParsedReleaseDate;
+            _parsedReleaseDateComputed = true;
+            if (!string.IsNullOrWhiteSpace(_releaseDate) && DateTime.TryParse(_releaseDate, out var dt))
             {
+                _cachedParsedReleaseDate = dt;
                 return dt;
             }
-            if (Year.HasValue && Year.Value > 0)
+            if (_year.HasValue && _year.Value > 0)
             {
-                return new DateTime(Year.Value, 1, 1);
+                _cachedParsedReleaseDate = new DateTime(_year.Value, 1, 1);
+                return _cachedParsedReleaseDate;
             }
+            _cachedParsedReleaseDate = null;
             return null;
         }
     }
@@ -313,8 +347,19 @@ public sealed partial class Album : ObservableObject
     [JsonPropertyName("description")]
     public string? Description { get; set; }
 
+    private List<List<Track>>? _volumes;
+    private List<Track>? _cachedAllTracks;
+
     [JsonPropertyName("volumes")]
-    public List<List<Track>>? Volumes { get; set; }
+    public List<List<Track>>? Volumes
+    {
+        get => _volumes;
+        set
+        {
+            _volumes = value;
+            _cachedAllTracks = null;
+        }
+    }
 
     [JsonIgnore]
     public string ArtistNames => Artists.Count > 0
@@ -350,9 +395,9 @@ public sealed partial class Album : ObservableObject
     public string? CoverUrl => GetCoverUrl(300);
 
     [JsonIgnore]
-    public List<Track> AllTracks => Volumes != null
-        ? Volumes.SelectMany(v => v).ToList()
-        : new List<Track>();
+    public List<Track> AllTracks => _cachedAllTracks ??= (_volumes != null
+        ? _volumes.SelectMany(v => v).ToList()
+        : new List<Track>());
 
     public string? GetCoverUrl(int size = 200)
     {

@@ -12,10 +12,11 @@ namespace YMusic.WinUI.Views.Pages;
 
 public sealed partial class ArtistPage : Page
 {
-    public ArtistViewModel ViewModel => App.GetService<ArtistViewModel>();
+    public ArtistViewModel ViewModel { get; }
 
     public ArtistPage()
     {
+        ViewModel = App.GetService<ArtistViewModel>();
         InitializeComponent();
     }
 

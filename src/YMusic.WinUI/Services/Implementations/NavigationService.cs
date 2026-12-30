@@ -102,7 +102,10 @@ public sealed class NavigationService : INavigationService
         var dispatcher = App.MainDispatcherQueue;
         if (dispatcher != null && !dispatcher.HasThreadAccess)
         {
-            dispatcher.TryEnqueue(Execute);
+            if (!dispatcher.TryEnqueue(Execute))
+            {
+                tcs.TrySetCanceled();
+            }
         }
         else
         {
@@ -192,7 +195,10 @@ public sealed class NavigationService : INavigationService
         var dispatcher = App.MainDispatcherQueue;
         if (dispatcher != null && !dispatcher.HasThreadAccess)
         {
-            dispatcher.TryEnqueue(Execute);
+            if (!dispatcher.TryEnqueue(Execute))
+            {
+                tcs.TrySetCanceled();
+            }
         }
         else
         {
@@ -227,7 +233,10 @@ public sealed class NavigationService : INavigationService
         var dispatcher = App.MainDispatcherQueue;
         if (dispatcher != null && !dispatcher.HasThreadAccess)
         {
-            dispatcher.TryEnqueue(Execute);
+            if (!dispatcher.TryEnqueue(Execute))
+            {
+                tcs.TrySetCanceled();
+            }
         }
         else
         {
@@ -262,7 +271,10 @@ public sealed class NavigationService : INavigationService
         var dispatcher = App.MainDispatcherQueue;
         if (dispatcher != null && !dispatcher.HasThreadAccess)
         {
-            dispatcher.TryEnqueue(Execute);
+            if (!dispatcher.TryEnqueue(Execute))
+            {
+                tcs.TrySetCanceled();
+            }
         }
         else
         {

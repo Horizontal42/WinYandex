@@ -68,8 +68,11 @@ public sealed class FckCensorService : IFckCensorService, IDisposable
         Directory.CreateDirectory(_baseDir);
         Directory.CreateDirectory(_tracksDir);
 
-        LoadLocalState();
-        _ = InitializeAsync();
+        _ = Task.Run(async () =>
+        {
+            LoadLocalState();
+            await InitializeAsync().ConfigureAwait(false);
+        });
     }
 
     private void LoadLocalState()
@@ -187,8 +190,9 @@ public sealed class FckCensorService : IFckCensorService, IDisposable
                         _albumSpoofs = albumSpoofsV2;
                         _artistInsertions = artistInsertionsV2;
                         _trackToAlbumCover = trackToCoverV2;
-                        try { File.WriteAllText(_remoteCacheFile, v2Json); } catch { }
                     }
+
+                    TryWriteFileAtomic(_remoteCacheFile, v2Json);
 
                     Debug.WriteLine($"[FckCensor] Successfully loaded {_remoteTracks.Count} tracks from FckCensor v2 list.");
                     TrackReplacementChanged?.Invoke(this, string.Empty);
@@ -211,8 +215,8 @@ public sealed class FckCensorService : IFckCensorService, IDisposable
                         _albumSpoofs = legacyAlbums;
                         _artistInsertions = legacyArtists;
                         _trackToAlbumCover = legacyCovers;
-                        try { File.WriteAllText(_remoteCacheFile, legacyJson); } catch { }
                     }
+                    TryWriteFileAtomic(_remoteCacheFile, legacyJson);
                     Debug.WriteLine($"[FckCensor] Loaded {_remoteTracks.Count} tracks from legacy v1 list.");
                     TrackReplacementChanged?.Invoke(this, string.Empty);
                 }
@@ -618,28 +622,40 @@ public sealed class FckCensorService : IFckCensorService, IDisposable
     public Task<bool> RemoveReplacementAsync(string trackId)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return Task.FromResult(false);
+        string cleanId = NormalizeTrackId(trackId);
 
         lock (_lock)
         {
-            bool hadLocal = _localTracks.TryGetValue(trackId, out var path);
+            bool hadLocal = _localTracks.TryGetValue(cleanId, out var path);
             if (hadLocal)
             {
-                _localTracks.Remove(trackId);
+                _localTracks.Remove(cleanId);
                 SaveLocalTracks();
                 if (!string.IsNullOrEmpty(path) && File.Exists(path))
                 {
                     try { File.Delete(path); } catch { }
                 }
             }
-            else if (_remoteTracks.ContainsKey(trackId))
+            else if (_remoteTracks.ContainsKey(cleanId))
             {
-                _remoteExceptions.Add(trackId);
+                _remoteExceptions.Add(cleanId);
                 SaveExceptions();
             }
         }
 
-        TrackReplacementChanged?.Invoke(this, trackId);
+        TrackReplacementChanged?.Invoke(this, cleanId);
         return Task.FromResult(true);
+    }
+
+    private static void TryWriteFileAtomic(string filePath, string content)
+    {
+        try
+        {
+            string tmpPath = filePath + ".tmp";
+            File.WriteAllText(tmpPath, content);
+            File.Move(tmpPath, filePath, overwrite: true);
+        }
+        catch { }
     }
 
     public async Task<bool> ReportCensorshipAsync(string trackId, bool replaced = false)
