@@ -366,8 +366,11 @@
                         </Button>
                     </Grid>
 
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.WaveTracks, Mode=OneWay}">
-                        <ItemsControl.ItemTemplate>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.WaveTracks, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Track">
                                 <Button Click="TrackRow_Click"
                                         Tag="{x:Bind}"
@@ -503,8 +506,8 @@
                                     </Grid>
                                 </Button>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                 </StackPanel>
 
                 <!-- 3. POPULAR TRACKS SECTION -->
