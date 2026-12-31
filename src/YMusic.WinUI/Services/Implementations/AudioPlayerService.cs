@@ -76,6 +76,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
     private int _loadingRequestId;
     private bool _buffering;
     private long _lastAdvance;
+    private long _lastSmtcTimelineTicks;
     private TimeSpan _lastPosition;
     private bool HasPendingLoad => Volatile.Read(ref _loadingRequestId) != 0;
     public bool IsTrackLoading => HasPendingLoad || _buffering;
@@ -452,6 +453,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         _smtc.IsPauseEnabled = true;
         _smtc.IsNextEnabled = true;
         _smtc.IsPreviousEnabled = true;
+        _smtc.PlaybackPositionChangeRequested += OnSmtcPlaybackPositionChangeRequested;
 
         _positionTimer = new System.Timers.Timer(250);
         int positionTickBusy = 0;
@@ -485,6 +487,11 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 CheckCrossfade(pos);
 
                 var dur = Duration;
+                long nowTicks = Environment.TickCount64;
+                if (nowTicks - Interlocked.Read(ref _lastSmtcTimelineTicks) >= 1000)
+                {
+                    UpdateSmtcTimeline(pos, dur);
+                }
                 if (dur > TimeSpan.Zero && (_currentTrack == null || _currentTrack.DurationMs <= 0))
                 {
                     var ct = _currentTrack;
@@ -1001,6 +1008,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             _audioGraph.Start();
             _isPlaying = true;
             _smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
+            UpdateSmtcTimeline(Position, Duration);
             IsPlayingChanged?.Invoke(this, true);
             _positionTimer.Start();
             return;
@@ -1025,6 +1033,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             _fadingOutNode?.Stop();
             _isPlaying = false;
             _smtc.PlaybackStatus = MediaPlaybackStatus.Paused;
+            UpdateSmtcTimeline(Position, Duration);
             IsPlayingChanged?.Invoke(this, false);
             _positionTimer.Stop();
             RequestSaveState();
@@ -1380,6 +1389,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         double maxSec = duration.TotalSeconds > 0 ? duration.TotalSeconds : double.MaxValue;
         var clamped = TimeSpan.FromSeconds(Math.Clamp(position.TotalSeconds, 0, maxSec));
         _restoredPosition = clamped;
+        UpdateSmtcTimeline(clamped, duration);
 
         if (_currentInputNode != null)
         {
@@ -2471,6 +2481,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             CurrentQualityChanged?.Invoke(this, effectiveQuality);
             _isPlaying = true;
             _smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
+            UpdateSmtcTimeline(startPosition ?? TimeSpan.Zero, Duration);
             IsPlayingChanged?.Invoke(this, true);
             _positionTimer.Start();
             if (startPosition.HasValue && startPosition.Value > TimeSpan.Zero)
@@ -2556,11 +2567,44 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             }
 
             _smtc.DisplayUpdater.Update();
+            UpdateSmtcTimeline(Position, track.Duration > TimeSpan.Zero ? track.Duration : Duration);
         }
         catch
         {
             // Defensive: SMTC display update can fail if OS component is busy
         }
+    }
+
+    private void UpdateSmtcTimeline(TimeSpan position, TimeSpan duration)
+    {
+        try
+        {
+            if (duration <= TimeSpan.Zero) return;
+            var clamped = position < TimeSpan.Zero ? TimeSpan.Zero : (position > duration ? duration : position);
+            _smtc.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
+            {
+                StartTime = TimeSpan.Zero,
+                MinSeekTime = TimeSpan.Zero,
+                Position = clamped,
+                MaxSeekTime = duration,
+                EndTime = duration
+            });
+            Interlocked.Exchange(ref _lastSmtcTimelineTicks, Environment.TickCount64);
+        }
+        catch
+        {
+            // Defensive: SMTC timeline update can fail if OS component is busy
+        }
+    }
+
+    private void OnSmtcPlaybackPositionChangeRequested(SystemMediaTransportControls sender, PlaybackPositionChangeRequestedEventArgs args)
+    {
+        var requested = args.RequestedPlaybackPosition;
+        var dq = App.MainDispatcherQueue;
+        if (dq != null && !dq.HasThreadAccess)
+            dq.TryEnqueue(() => Seek(requested));
+        else
+            Seek(requested);
     }
 
     private void OnPlaybackStateChanged(MediaPlaybackSession session, object args)
@@ -2803,6 +2847,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         if (_settingChangedHandler != null) _settingsService.SettingChanged -= _settingChangedHandler;
         if (_trackReplacementChangedHandler != null) _fckCensorService.TrackReplacementChanged -= _trackReplacementChangedHandler;
         if (_equalizerChangedHandler != null) _equalizerService.EqualizerChanged -= _equalizerChangedHandler;
+        _smtc.PlaybackPositionChangeRequested -= OnSmtcPlaybackPositionChangeRequested;
 
         _positionTimer.Stop();
         _positionTimer.Dispose();
