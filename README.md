@@ -47,27 +47,13 @@
 
 ## Features
 
-* **Fluent Design & Custom Themes** — Windows 11 style visual interface featuring Mica/Acrylic backdrops, built-in themes (Dark, OLED, Midnight, Sepia, Light), and custom `.json` / `.wytheme` themes with hot-reload and background wallpapers.
-* **Sharp Typography** — Inter Variable display font by default, with settings to select official Yandex Sans or system Segoe UI Variable.
-* **Lossless (FLAC), HQ & Data Saver (LQ)** — Streaming FLAC playback (including `encraw` AES-128-CTR decryption with automatic HQ fallback), AAC/MP3 high quality, and low-bitrate `LQ` mode.
-* **Disk Audio Cache (LRU)** — Caches played tracks locally (`%LocalAppData%/YMusic/Cache`) for instant subsequent playback (0 ms) without wasting network bandwidth.
-* **Gapless Playback & Audio Controls** — Preloads the upcoming track at 80% progress, supports crossfade, EBU R128 loudness normalization (−14 LUFS with True Peak limiter), playback speed (`0.5×–2.0×`), sleep timer, and output audio device selection.
-* **Queue UI & Play History** — Manage upcoming tracks (drag-and-drop reorder, remove, clear upcoming) and browse recently played history directly from Now Playing or the Player Bar.
-* **Synchronized Lyrics & Genius Annotations** — Slide-up Now Playing panel with real-time synchronized lyrics, singer/section annotations from Genius, font-size controls, copy-to-clipboard, and per-track timing offset adjustment (±0.5s).
-* **In-Game Overlay** — Compact popup overlay displayed directly over full-screen games and apps without needing to Alt+Tab.
-* **OBS Widget** — Built-in local web server (`http://localhost:21337/widget`) to display an animated currently playing track widget on streams.
-* **10-Band Equalizer** — Audio frequency adjustment from 31 Hz to 16 kHz with built-in and custom user presets, plus bit-perfect bypass when disabled.
-* **Vibe (My Wave)** — Personalized infinite music stream via Rotor Session API integrated on the Home screen and dedicated Wave view, with mood, character, activity, language, and genre filters.
-* **FckCensor & Slopless** — Automatic uncensored track replacement via `FckCensorData` (`list_v2.json`) with a manual metadata/file replacement editor, plus optional Slopless AI-track detection and filtering.
-* **Navigation & Library Tools** — Back/Forward navigation history (`XButton1`/`XButton2`, `Alt+Left`/`Alt+Right`), track sorting in playlists/albums/likes, and persisted multi-monitor window bounds.
-* **Discord Rich Presence** — Displays track name, artist, album art, and playback status with customizable `Details`/`State` templates.
-* **Spotify Playlist Import** — Migrate your favorite Spotify playlists into Yandex Music.
-* **Windows Integration**:
-  * System Media Transport Controls (SMTC) — System overlay and full support for hardware multimedia keys and headsets.
-  * Taskbar Thumbnail Toolbar — Control playback right from the Windows taskbar thumbnail preview.
-  * System Tray — Windows tray icon with context menu and minimize-to-tray support on window close.
-  * Toast Notifications — Native popup banners when switching tracks.
-* **Bilingual Interface** — Instant runtime switching between Russian and English without restarting the application.
+| Category | Highlights |
+| :--- | :--- |
+| **Audio** | Lossless **FLAC** (`encraw` AES-128-CTR) & **LQ**, gapless preload, crossfade, **EBU R128** (−14 LUFS), 10-band EQ (custom presets + bit-perfect bypass), output device selector, speed (`0.5×–2.0×`), sleep timer, local **LRU cache** (`0 ms`) |
+| **UI & Themes** | Native **WinUI 3** (Mica/Acrylic), Dark / OLED / Midnight / Sepia / Light + custom `.json` / `.wytheme` themes with hot-reload & wallpapers, **Inter / Yandex Sans / Segoe UI**, instant RU/EN switching |
+| **Player & Lyrics** | Slide-up **Now Playing**, synced karaoke lyrics with per-track offset (±0.5s), **Genius** singer/section annotations, font scaling, drag-and-drop **Queue** & play history |
+| **Yandex & Tools** | **My Wave** (Rotor Session API + mood/activity/genre filters), **FckCensor** (`list_v2.json` + manual editor), **Slopless** AI-track filter, **Spotify** import, track sorting & Back/Forward history (`XButton1`/`XButton2`) |
+| **Integrations** | **OBS Widget** (`localhost:21337/widget`), **In-Game Overlay**, **Discord RPC** (custom templates), **SMTC** & media keys, Taskbar controls, System Tray & Toast notifications |
 
 ---
 
