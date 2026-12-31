@@ -2762,6 +2762,35 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
     }
 
+    public async Task<ArtistTracksResponse?> GetArtistTracksAsync(long artistId, int page = 0, int pageSize = 50, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await SendRequestAsync(HttpMethod.Get, $"artists/{artistId}/tracks?page={page}&page-size={pageSize}", null, cancellationToken).ConfigureAwait(false);
+            if (response == null || !response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var apiResult = JsonSerializer.Deserialize<YandexApiResponse<ArtistTracksResponse>>(json, _jsonOptions);
+            var result = apiResult?.Result;
+            if (result?.Tracks != null)
+            {
+                foreach (var track in result.Tracks)
+                {
+                    track.IsLiked = IsTrackLiked(track.Id);
+                }
+            }
+            return result;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[API GetArtistTracks Warning] {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task<List<Album>> GetArtistDirectAlbumsAsync(long artistId, int page = 0, int pageSize = 100, CancellationToken cancellationToken = default)
     {
         try
