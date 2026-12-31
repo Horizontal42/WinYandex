@@ -10,6 +10,7 @@
     xmlns:vm="using:YMusic.WinUI.ViewModels"
     xmlns:helpers="using:YMusic.WinUI.Helpers"
     Loaded="Page_Loaded"
+    Unloaded="Page_Unloaded"
     mc:Ignorable="d">
 
     <Grid Padding="24,20,24,0">
@@ -109,7 +110,8 @@
                      VerticalAlignment="Top" />
 
             <!-- Virtualized Track List -->
-            <ListView ItemsSource="{x:Bind ViewModel.FilteredTracks, Mode=OneWay}"
+            <ListView x:Name="TracksListView"
+                      ItemsSource="{x:Bind ViewModel.FilteredTracks, Mode=OneWay}"
                       Padding="0,0,0,24"
                       IsItemClickEnabled="True"
                       ItemClick="TrackListView_ItemClick"

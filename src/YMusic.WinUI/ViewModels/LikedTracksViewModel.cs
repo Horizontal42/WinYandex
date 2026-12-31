@@ -167,7 +167,11 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         if (string.IsNullOrWhiteSpace(userId))
         {
             var profile = await _musicService.GetAccountStatusAsync();
-            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+            if (token.IsCancellationRequested || generation != _loadGeneration)
+            {
+                cts.Dispose();
+                return;
+            }
             if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
             {
                 userId = profile.UserId;
@@ -237,12 +241,15 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
     }
 
-    partial void OnSearchFilterChanged(string value) => ApplyFilter(debounce: true);
-    partial void OnSortIndexChanged(int value) => ApplyFilter();
+    public event EventHandler? FilterApplied;
 
-    private void ApplyFilter(bool debounce = false)
+    partial void OnSearchFilterChanged(string value) => ApplyFilter(debounce: true, scrollToTop: true);
+    partial void OnSortIndexChanged(int value) => ApplyFilter(scrollToTop: true);
+
+    private void ApplyFilter(bool debounce = false, bool scrollToTop = false)
     {
-        _ = _filter.ApplyAsync(_allTracks, FilteredTracks, SearchFilter, SortIndex, debounce);
+        Action? onApplied = scrollToTop ? () => FilterApplied?.Invoke(this, EventArgs.Empty) : null;
+        _ = _filter.ApplyAsync(_allTracks, FilteredTracks, SearchFilter, SortIndex, debounce, onApplied);
     }
 
     [RelayCommand]
@@ -267,7 +274,10 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
 
         _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
-        await _audioPlayer.PlayQueueAsync(FilteredTracks, FilteredTracks.IndexOf(track));
+        var queue = FilteredTracks.ToList();
+        int idx = queue.FindIndex(t => Track.IsSameTrackId(t.Id, track.Id));
+        if (idx < 0) return;
+        await _audioPlayer.PlayQueueAsync(queue, idx);
     }
 
     [RelayCommand]
