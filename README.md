@@ -57,6 +57,21 @@
 
 ---
 
+## Fork Additions (vs `pixiemays/WinYandex`)
+
+This fork is based on `upstream/main` (`v1.1.1`) and includes the following additions and fixes:
+
+- **All Artist Tracks View** — keeps the top 10 popular tracks on the artist page and adds an **All tracks (N)** button opening a dedicated view that loads all tracks in parallel (up to 4 concurrent requests, 5,000-track cap).
+- **Full Album Release Dates** — displays the full formatted release date (when available) on album pages across Explore and Playlists via `Album.DisplayReleaseDateOrYear`.
+- **Configurable EBU R128 Target Loudness** — adjustable `LoudnessTargetLufs` (`-24` to `-6`, default `-14.0`) in audio settings.
+- **Local Playback Statistics** — tracks listening time and played track counts locally (`PlaybackStatisticsService`, RU/EN UI in Profile with daily chart and Reset button).
+- **Windows SMTC Timeline & Seeking** — reports playback progress (~1 Hz, plus immediate updates on play/pause/seek/track change) and handles `PlaybackPositionChangeRequested`.
+- **Faster Library & Artist Loading** — parallelizes `GetTracksAsync` (up to 4 concurrent batches of 100 tracks with per-batch error isolation), runs `EnsureLiked*` non-blockingly in parallel, starts artist "In Your Collection" loading immediately, and matches collection tracks strictly by `artistId`.
+- **UX & Dialog Polish** — unified Track Details dialog reused from the player bar (`TrackMenuHelper.ShowTrackDetailsDialogAsync`), auto-select-all on `NavAutoSuggestBox` focus, word-boundary EP detection (`\bep\b`), and safer download filename sanitization.
+- **Security & Stability Hardening** — Zip Slip and path traversal protection in custom themes, mandatory SHA-256 re-verification before running updates, `Host` header validation and pre-header SSE client limit in the OBS widget, `pBlob` zeroing before free in credential storage, strict `HTTPS` + `genius.com` checks for lyrics fetching, synchronized crossfade handling, and lifecycle/dispose fixes across Views, ViewModels, and services.
+
+---
+
 ## Installation & Getting Started
 
 ### 1. Setup Installer (Recommended)
