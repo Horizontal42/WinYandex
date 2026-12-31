@@ -962,11 +962,13 @@ public sealed class SettingsService : ISettingsService, IDisposable
         }
     }
 
-    public void Flush()
+    public void Flush() => TryFlush();
+
+    public bool TryFlush()
     {
         lock (_lock)
         {
-            if (!_isDirty) return;
+            if (!_isDirty) return true;
             try
             {
                 string json = JsonSerializer.Serialize(_settings, JsonOptions);
@@ -974,10 +976,12 @@ public sealed class SettingsService : ISettingsService, IDisposable
                 File.WriteAllText(tmpPath, json);
                 File.Move(tmpPath, _filePath, overwrite: true);
                 _isDirty = false;
+                return true;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[SettingsService] Failed to save settings: {ex.Message}");
+                return false;
             }
         }
     }
