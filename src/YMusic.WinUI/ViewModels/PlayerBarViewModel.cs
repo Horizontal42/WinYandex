@@ -769,6 +769,12 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             IsCurrentTrackDisliked = track != null && _musicService.IsTrackDisliked(track.Id);
             if (track == null)
             {
+                var oldCts = Interlocked.Exchange(ref _lyricsCts, null);
+                if (oldCts != null)
+                {
+                    try { oldCts.Cancel(); } catch { }
+                    oldCts.Dispose();
+                }
                 CanUndoDislike = false;
                 _undoTrack = null;
                 IsNowPlayingDrawerOpen = false;
@@ -818,7 +824,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
             RunOnUi(() =>
             {
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || !Track.IsSameTrackId(CurrentTrack?.Id, track.Id)) return;
                 LyricsOffsetSeconds = offset;
 
                 if (lines.Count > 0)
@@ -871,7 +877,6 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             {
                 RunOnUi(() => IsLoadingLyrics = false);
             }
-            newCts.Dispose();
         }
     }
 
@@ -918,7 +923,15 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         {
             var line = Lyrics[i];
             if (line.IsSectionHeader) continue;
-            var nextTimestamp = (i + 1 < Lyrics.Count) ? Lyrics[i + 1].EffectiveTimestamp : TimeSpan.MaxValue;
+            var nextTimestamp = TimeSpan.MaxValue;
+            for (int j = i + 1; j < Lyrics.Count; j++)
+            {
+                if (!Lyrics[j].IsSectionHeader)
+                {
+                    nextTimestamp = Lyrics[j].EffectiveTimestamp;
+                    break;
+                }
+            }
 
             if (position >= line.EffectiveTimestamp && position < nextTimestamp)
             {
@@ -1213,6 +1226,14 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         OnPropertyChanged(nameof(DislikeMenuGlyph));
         OnPropertyChanged(nameof(LikeGlyph));
         OnPropertyChanged(nameof(LikeBrush));
+        OnPropertyChanged(nameof(LyricsOffsetFormattedText));
+        OnPropertyChanged(nameof(LyricsOffsetBadgeText));
+        OnPropertyChanged(nameof(LyricsSyncTitle));
+        OnPropertyChanged(nameof(LyricsSyncDescription));
+        OnPropertyChanged(nameof(LyricsSyncCurrentOffsetLabel));
+        OnPropertyChanged(nameof(LyricsSyncResetText));
+        OnPropertyChanged(nameof(LyricsSyncTooltip));
+        OnPropertyChanged(nameof(LyricsBadgeText));
         OnPropertyChanged(nameof(AddToPlaylistMenuText));
         OnPropertyChanged(nameof(ShareMenuText));
         OnPropertyChanged(nameof(DownloadFileMenuText));

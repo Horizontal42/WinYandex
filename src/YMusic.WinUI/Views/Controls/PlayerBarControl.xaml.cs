@@ -120,9 +120,10 @@ public sealed partial class PlayerBarControl : UserControl
     private void CommitVolumeText()
     {
         if (VolumePercentageBox == null || VolumePercentageBadge == null) return;
-        ViewModel.SetVolumeFromInput(VolumePercentageBox.Text);
+        if (VolumePercentageBox.Visibility != Visibility.Visible) return;
         VolumePercentageBox.Visibility = Visibility.Collapsed;
         VolumePercentageBadge.Visibility = Visibility.Visible;
+        ViewModel.SetVolumeFromInput(VolumePercentageBox.Text);
     }
 
     private void SeekSlider_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -206,7 +207,14 @@ public sealed partial class PlayerBarControl : UserControl
 
     private async void TrackOptionsFlyout_Opening(object? sender, object e)
     {
-        await ViewModel.PopulatePlaylistSubItemAsync(AddToPlaylistSubItem);
+        try
+        {
+            await ViewModel.PopulatePlaylistSubItemAsync(AddToPlaylistSubItem);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[PlayerBarControl] TrackOptionsFlyout_Opening error: {ex.Message}");
+        }
     }
 }
 

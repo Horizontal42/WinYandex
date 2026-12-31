@@ -645,9 +645,15 @@ public sealed partial class SearchViewModel : BaseViewModel
                 if (token.IsCancellationRequested || requestId != _loadMoreRequestId) return;
                 if (result?.Tracks?.Results != null && result.Tracks.Results.Count > 0)
                 {
-                    foreach (var track in result.Tracks.Results)
+                    var existing = new HashSet<string>(Tracks.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
+                    var added = result.Tracks.Results.Where(t => existing.Add(t.Id)).ToList();
+                    if (added.Count > 0)
                     {
-                        Tracks.Add(track);
+                        var combined = new List<Track>(Tracks.Count + added.Count);
+                        combined.AddRange(Tracks);
+                        combined.AddRange(added);
+                        Tracks.ReplaceAll(combined);
+                        _trackCoordinator.Sync(Tracks);
                     }
                     _tracksCurrentPage = nextPage;
                     _hasMoreTracks = Tracks.Count < TracksTotal;
@@ -679,6 +685,23 @@ public sealed partial class SearchViewModel : BaseViewModel
     public async Task PlayTrackAsync(Track? track)
     {
         if (track == null) return;
+        if (!track.Available)
+        {
+            App.GetService<PlayerBarViewModel>()?.ShowToast(track.UnavailableTooltip);
+            return;
+        }
+        if (Track.IsSameTrackId(track.Id, _audioPlayer.CurrentTrack?.Id))
+        {
+            if (_audioPlayer.IsPlaying)
+            {
+                _audioPlayer.Pause();
+            }
+            else
+            {
+                _audioPlayer.Play();
+            }
+            return;
+        }
         AddRecentQuery(Query);
         _audioPlayer.CurrentPlaybackMode = PlaybackMode.Custom;
         await _audioPlayer.PlayTrackAsync(track, Tracks.ToList()).ConfigureAwait(false);

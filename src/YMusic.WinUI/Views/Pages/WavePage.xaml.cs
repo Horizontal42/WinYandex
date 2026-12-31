@@ -20,6 +20,8 @@ public sealed partial class WavePage : Page
     {
         ViewModel = App.GetService<WaveViewModel>();
         InitializeComponent();
+        Loaded += (_, _) => Bindings.Update();
+        Unloaded += (_, _) => Bindings.StopTracking();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)

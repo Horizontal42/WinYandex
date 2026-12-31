@@ -269,7 +269,7 @@ public sealed partial class Track : ObservableObject
     private bool _available = true;
 
     [JsonPropertyName("lyricsAvailable")]
-    public bool LyricsAvailable { get; set; } = true;
+    public bool LyricsAvailable { get; set; } = false;
 
     [JsonPropertyName("lyricsInfo")]
     public TrackLyricsInfo? LyricsInfo { get; set; }

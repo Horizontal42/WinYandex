@@ -833,8 +833,11 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         int index = _allSelectedTracks.IndexOf(track);
         if (index < 0) return;
 
+        await _removeTrackLock.WaitAsync();
         try
         {
+            index = _allSelectedTracks.IndexOf(track);
+            if (index < 0) return;
             bool ok = await _musicService.RemoveTrackFromPlaylistAsync(SelectedPlaylist.Uid, SelectedPlaylist.Kind, index);
             if (ok)
             {
@@ -853,12 +856,18 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         {
             ShowToast(ex.Message);
         }
+        finally
+        {
+            _removeTrackLock.Release();
+        }
     }
+
+    private readonly SemaphoreSlim _removeTrackLock = new(1, 1);
 
     private void UpdateFormattedTrackCountAndDuration()
     {
-        FormattedTrackCount = PluralizationHelper.FormatTrackCount(SelectedPlaylistTracks.Count);
-        long totalMs = SelectedPlaylistTracks.Sum(t => t.DurationMs);
+        FormattedTrackCount = PluralizationHelper.FormatTrackCount(_allSelectedTracks.Count);
+        long totalMs = _allSelectedTracks.Sum(t => t.DurationMs);
         var totalSpan = TimeSpan.FromMilliseconds(totalMs);
         FormattedDuration = totalMs > 0 ? PluralizationHelper.FormatDuration(totalSpan) : string.Empty;
         OnPropertyChanged(nameof(HasFormattedDuration));
@@ -1578,7 +1587,10 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         }
 
         _audioPlayer.CurrentPlaybackMode = SelectedAlbum != null ? PlaybackMode.Album : PlaybackMode.Playlist;
-        await _audioPlayer.PlayQueueAsync(SelectedPlaylistTracks, SelectedPlaylistTracks.IndexOf(track));
+        var queue = SelectedPlaylistTracks.ToList();
+        int idx = queue.FindIndex(t => Track.IsSameTrackId(t.Id, track.Id));
+        if (idx < 0) return;
+        await _audioPlayer.PlayQueueAsync(queue, idx);
     }
 
     [RelayCommand]

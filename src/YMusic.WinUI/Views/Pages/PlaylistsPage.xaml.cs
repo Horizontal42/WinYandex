@@ -54,6 +54,11 @@ public sealed partial class PlaylistsPage : Page
     private void PlaylistsPage_Unloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        _currentTransition?.Stop();
+        _currentTransition = null;
+        _tabTransition?.Stop();
+        _tabTransition = null;
+        _isAnimating = false;
     }
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -271,6 +276,7 @@ public sealed partial class PlaylistsPage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             BrowseViewRoot.Visibility = Visibility.Collapsed;
             _isAnimating = false;
             _currentTransition = null;
@@ -299,6 +305,7 @@ public sealed partial class PlaylistsPage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             PlaylistHeroGrid.Opacity = 1.0;
             _currentTransition = null;
         };
@@ -346,6 +353,7 @@ public sealed partial class PlaylistsPage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             DetailViewRoot.Visibility = Visibility.Collapsed;
             _isAnimating = false;
             _currentTransition = null;
@@ -436,6 +444,7 @@ public sealed partial class PlaylistsPage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_tabTransition, sb)) return;
             outgoing.Visibility = Visibility.Collapsed;
             outgoing.Opacity = 0.0;
             incoming.Opacity = 1.0;
@@ -481,7 +490,7 @@ public sealed partial class PlaylistsPage : Page
 
     private async void DirectPlayPlaylist_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.Tag is Playlist playlist)
+        if (sender is FrameworkElement element && element.Tag is Playlist playlist)
         {
             await ViewModel.PlayPlaylistDirectCommand.ExecuteAsync(playlist);
         }

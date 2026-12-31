@@ -18,7 +18,9 @@ public sealed partial class LoginPage : Page
         $"https://oauth.yandex.ru/authorize?response_type=token&client_id={EnvironmentConfig.YandexClientId}";
 
     private bool _isLoggingIn;
+    private bool _isBrowserAuthActive;
     private DispatcherQueueTimer? _clipboardTimer;
+    private Windows.Foundation.TypedEventHandler<DispatcherQueueTimer, object>? _clipboardTickHandler;
 
     public LoginViewModel ViewModel { get; }
 
@@ -26,16 +28,20 @@ public sealed partial class LoginPage : Page
     {
         ViewModel = App.GetService<LoginViewModel>();
         InitializeComponent();
+        Loaded += (_, _) => Bindings.Update();
     }
 
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
+        _isBrowserAuthActive = false;
         StopClipboardListener();
+        Bindings.StopTracking();
         try
         {
             if (OAuthWebView?.CoreWebView2 != null)
             {
                 OAuthWebView.CoreWebView2.SourceChanged -= OnWebViewSourceChanged;
+                OAuthWebView.CoreWebView2.Stop();
             }
         }
         catch { }
@@ -49,6 +55,7 @@ public sealed partial class LoginPage : Page
     private void StartBrowserOAuth()
     {
         _isLoggingIn = false;
+        _isBrowserAuthActive = true;
         ViewModel.ClearError();
         InitialLoginPanel.Visibility = Visibility.Collapsed;
         BrowserWaitingPanel.Visibility = Visibility.Visible;
@@ -80,6 +87,7 @@ public sealed partial class LoginPage : Page
 
     private void CancelBrowserAuthButton_Click(object sender, RoutedEventArgs e)
     {
+        _isBrowserAuthActive = false;
         StopClipboardListener();
         BrowserWaitingProgressRing.IsActive = false;
         BrowserWaitingPanel.Visibility = Visibility.Collapsed;
@@ -91,10 +99,11 @@ public sealed partial class LoginPage : Page
         StopClipboardListener();
         _clipboardTimer = DispatcherQueue.CreateTimer();
         _clipboardTimer.Interval = TimeSpan.FromMilliseconds(800);
-        _clipboardTimer.Tick += async (s, e) =>
+        _clipboardTickHandler = async (s, e) =>
         {
             await CheckClipboardForTokenAsync(showErrorIfNotFound: false);
         };
+        _clipboardTimer.Tick += _clipboardTickHandler;
         _clipboardTimer.Start();
     }
 
@@ -103,6 +112,11 @@ public sealed partial class LoginPage : Page
         if (_clipboardTimer != null)
         {
             _clipboardTimer.Stop();
+            if (_clipboardTickHandler != null)
+            {
+                _clipboardTimer.Tick -= _clipboardTickHandler;
+                _clipboardTickHandler = null;
+            }
             _clipboardTimer = null;
         }
     }
@@ -139,7 +153,10 @@ public sealed partial class LoginPage : Page
                     if (!success)
                     {
                         _isLoggingIn = false;
-                        StartClipboardListener();
+                        if (_isBrowserAuthActive)
+                        {
+                            StartClipboardListener();
+                        }
                     }
                     return success;
                 }
@@ -241,20 +258,40 @@ public sealed partial class LoginPage : Page
 
             DispatcherQueue.TryEnqueue(async () =>
             {
-                OAuthOverlay.Visibility = Visibility.Collapsed;
                 try
                 {
-                    OAuthWebView.CoreWebView2?.Stop();
-                }
-                catch
-                {
-                    // Ignore
-                }
+                    OAuthOverlay.Visibility = Visibility.Collapsed;
+                    try
+                    {
+                        OAuthWebView.CoreWebView2?.Stop();
+                    }
+                    catch
+                    {
+                        // Ignore
+                    }
 
-                bool success = await ViewModel.LoginWithOAuthTokenAsync(token);
-                if (!success)
+                    bool success = await ViewModel.LoginWithOAuthTokenAsync(token);
+                    if (success)
+                    {
+                        try
+                        {
+                            if (OAuthWebView?.CoreWebView2 != null)
+                            {
+                                OAuthWebView.CoreWebView2.SourceChanged -= OnWebViewSourceChanged;
+                            }
+                            OAuthWebView?.Close();
+                        }
+                        catch { }
+                    }
+                    else
+                    {
+                        _isLoggingIn = false;
+                    }
+                }
+                catch (Exception ex)
                 {
                     _isLoggingIn = false;
+                    ViewModel.SetError($"Ошибка авторизации: {ex.Message}");
                 }
             });
         }

@@ -268,13 +268,13 @@
                 </Setter>
             </Style>
 
-            <Style TargetType="Button">
+            <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
                 <Setter Property="helpers:CursorHelper.UseHandCursor" Value="True" />
             </Style>
-            <Style TargetType="HyperlinkButton">
+            <Style TargetType="HyperlinkButton" BasedOn="{StaticResource DefaultHyperlinkButtonStyle}">
                 <Setter Property="helpers:CursorHelper.UseHandCursor" Value="True" />
             </Style>
-            <Style TargetType="ToggleButton">
+            <Style TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
                 <Setter Property="helpers:CursorHelper.UseHandCursor" Value="True" />
             </Style>
 
