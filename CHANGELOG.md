@@ -3,6 +3,12 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.6] — 2027-01-01
+
+### Hotfix
+* **Taskbar Pin Grouping After Updates**: aligned the process `AppUserModelID` with Velopack's shortcut AUMID (`velopack.WinYandex`) instead of overriding it to `WinYandex`, so the updated app groups cleanly with the pinned taskbar icon instead of opening a duplicate icon.
+
+---
 ## [1.1.5] — 2027-01-01
 
 ### Reliability & Data Safety
