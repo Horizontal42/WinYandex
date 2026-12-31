@@ -183,8 +183,7 @@ public sealed class SloplessService : ISloplessService, IDisposable
                         var found = artistDto.AiTrackList.FirstOrDefault(t => t.Id?.ToString() == cleanTrackId);
                         if (found != null && found.Score.HasValue)
                         {
-                            var hitDto = new ApiTrackDto { Id = cleanTrackId, Score = found.Score.Value };
-                            SetCacheEntry(cacheKey, new CacheEntry(hitDto, DateTime.UtcNow.Add(CacheTtlSuccess)));
+                            // Artist-derived results must never populate the direct track cache.
                             return new SloplessTrackResult { IsAi = found.Score.Value > AiScoreThreshold, Score = found.Score.Value };
                         }
                     }
@@ -194,8 +193,6 @@ public sealed class SloplessService : ISloplessService, IDisposable
             // If we inspected a cached artist and the track was NOT in their AI list, it's 0% AI
             if (hadCachedArtist)
             {
-                var cleanDto = new ApiTrackDto { Id = cleanTrackId, Score = 0 };
-                SetCacheEntry(cacheKey, new CacheEntry(cleanDto, DateTime.UtcNow.Add(CacheTtlSuccess)));
                 return new SloplessTrackResult { IsAi = false, Score = 0 };
             }
         }
@@ -229,27 +226,10 @@ public sealed class SloplessService : ISloplessService, IDisposable
         int total = dto.TotalTracks.Value;
         int aiTracks = dto.AiTracks ?? 0;
 
-        // If artist provided an aiTrackList, compute and pre-populate track cache
+        // The list remains in the artist cache. Track-only evaluation uses the track endpoint.
         if (dto.AiTrackList != null && dto.AiTrackList.Count > 0)
         {
-            aiTracks = 0;
-            foreach (var item in dto.AiTrackList)
-            {
-                if (item.Score.HasValue && item.Score.Value > AiScoreThreshold)
-                {
-                    aiTracks++;
-                }
-
-                if (item.Id != null && item.Score.HasValue)
-                {
-                    string tKey = $"track_{item.Id}";
-                    if (!_cache.ContainsKey(tKey))
-                    {
-                    var trackDto = new ApiTrackDto { Id = item.Id, Score = item.Score.Value };
-                    SetCacheEntry(tKey, new CacheEntry(trackDto, DateTime.UtcNow.Add(CacheTtlSuccess)));
-                    }
-                }
-            }
+            aiTracks = dto.AiTrackList.Count(item => item.Score > AiScoreThreshold);
         }
 
         double ratio = (double)aiTracks / total;
@@ -323,11 +303,12 @@ public sealed class SloplessService : ISloplessService, IDisposable
             allArtistsAi = false;
         }
 
-        var trackResult = await CheckTrackAsync(track.Id, artistIds, ct).ConfigureAwait(false);
+        bool trackOnly = detectionMode == "track_only";
+        var trackResult = await CheckTrackAsync(track.Id, trackOnly ? null : artistIds, ct).ConfigureAwait(false);
 
         // Check album if available
         bool albumAi = false;
-        if (track.Albums != null && track.Albums.Count > 0 && track.Albums[0].Id > 0)
+        if (!trackOnly && track.Albums != null && track.Albums.Count > 0 && track.Albums[0].Id > 0)
         {
             albumAi = await CheckAlbumIsAiAsync(track.Albums[0].Id.ToString(), threshold, ct).ConfigureAwait(false);
         }

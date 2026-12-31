@@ -47,6 +47,7 @@ public interface IAudioPlayerService : IDisposable
 
     Task PlayTrackAsync(Track track, IEnumerable<Track>? newQueue = null);
     Task PlayQueueAsync(IEnumerable<Track> queue, int startIndex = 0);
+    Task ShuffleQueueAsync(IEnumerable<Track> queue);
     IReadOnlyList<QueueEntry> UpcomingQueue { get; }
     IReadOnlyList<Track> PlayHistory { get; }
     event EventHandler? PlayHistoryChanged;

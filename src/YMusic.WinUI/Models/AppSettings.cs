@@ -50,7 +50,7 @@ public sealed class AppSettings
     public bool SloplessEnabled { get; set; } = true;
 
     [JsonPropertyName("sloplessBehavior")]
-    public string SloplessBehavior { get; set; } = "dislike"; // "dislike", "dislike_if_not_liked", "skip", "skip_if_not_liked", "nothing", "like"
+    public string SloplessBehavior { get; set; } = "nothing"; // Labels only until the user chooses a playback action.
 
     [JsonPropertyName("sloplessDetectionMode")]
     public string SloplessDetectionMode { get; set; } = "balance"; // "balance", "paranoid", "track_only"

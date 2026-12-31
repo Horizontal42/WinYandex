@@ -656,8 +656,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
         if (DetailTracks.Count > 0)
         {
             _audioPlayer.CurrentPlaybackMode = ActiveAlbum != null ? PlaybackMode.Album : PlaybackMode.Playlist;
-            _audioPlayer.IsShuffle = true;
-            await _audioPlayer.PlayQueueAsync(DetailTracks.ToList(), 0).ConfigureAwait(false);
+            await _audioPlayer.ShuffleQueueAsync(DetailTracks.ToList()).ConfigureAwait(false);
         }
     }
 
