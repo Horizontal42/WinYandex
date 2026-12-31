@@ -912,7 +912,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string SwitchDisabledText => IsRussian ? "Отключено" : "Disabled";
 
     public string CheckUpdatesButtonText => IsRussian ? "Проверить обновления" : "Check for Updates";
-    public bool IsUpdateReadyToInstall => AvailableUpdate?.IsReadyToInstall == true || _updateService.IsUpdateReadyToInstall;
+    public bool IsUpdateReadyToInstall => AvailableUpdate?.IsReadyToInstall == true;
     public string DownloadUpdateButtonText => IsUpdateReadyToInstall
         ? (Loc?["Update_Modal_InstallRestart"] is { } s && s != "Update_Modal_InstallRestart" ? s : (IsRussian ? "Обновить и перезапустить" : "Update & Restart"))
         : (IsRussian ? "Скачать и обновить" : "Download & Install");
@@ -2208,20 +2208,20 @@ public sealed partial class ProfileViewModel : BaseViewModel
         try
         {
             var update = await _updateService.CheckForUpdatesAsync();
-            AvailableUpdate = update;
-            IsUpdateAvailable = update.IsUpdateAvailable;
-            OnPropertyChanged(nameof(IsUpdateReadyToInstall));
-            OnPropertyChanged(nameof(DownloadUpdateButtonText));
-
-            if (update.IsUpdateAvailable)
+            if (update.Status == UpdateCheckStatus.Canceled)
             {
-                NewVersionTag = $"v{update.LatestVersion}";
-                UpdateReleaseNotes = update.GetReleaseNotes(IsRussian);
-                UpdateStatusText = update.IsReadyToInstall
-                    ? (IsRussian ? $"Обновление {NewVersionTag} готово к установке!" : $"Update {NewVersionTag} is ready to install!")
-                    : (IsRussian ? $"Доступна новая версия: {NewVersionTag}!" : $"New version available: {NewVersionTag}!");
+                UpdateStatusText = IsRussian ? "Проверка отменена." : "Update check canceled.";
+                return;
             }
-            else
+            if (update.Status == UpdateCheckStatus.Failed)
+            {
+                UpdateStatusText = IsRussian
+                    ? "Не удалось проверить обновления. Попробуйте позже."
+                    : "Could not check for updates. Please try again later.";
+                return;
+            }
+            SetAvailableUpdate(update);
+            if (update.Status == UpdateCheckStatus.Current)
             {
                 UpdateStatusText = IsRussian
                     ? $"У вас последняя версия ({update.CurrentVersion})."
@@ -2243,14 +2243,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
     [RelayCommand]
     public async Task DownloadAndInstallUpdateAsync()
     {
-        if (AvailableUpdate == null || IsDownloadingUpdate) return;
-
-        if (AvailableUpdate.IsReadyToInstall || _updateService.IsUpdateReadyToInstall)
-        {
-            UpdateProgressText = IsRussian ? "Перезапуск для установки..." : "Restarting to install...";
-            _updateService.InstallAndRestart(null);
-            return;
-        }
+        var update = AvailableUpdate;
+        if (update?.IsUpdateAvailable != true || IsDownloadingUpdate) return;
 
         IsDownloadingUpdate = true;
         UpdateDownloadProgress = 0;
@@ -2271,14 +2265,14 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
         try
         {
-            string installerPath = await _updateService.DownloadUpdateAsync(AvailableUpdate, progress);
+            string? installerPath = update.IsReadyToInstall ? null : await _updateService.DownloadUpdateAsync(update, progress);
             UpdateProgressText = IsRussian ? "Запуск установщика..." : "Launching installer...";
-            _updateService.InstallAndRestart(installerPath);
+            _updateService.InstallAndRestart(update, installerPath);
         }
         catch (Exception ex)
         {
             IsDownloadingUpdate = false;
-            UpdateStatusText = IsRussian ? $"Не удалось скачать обновление: {ex.Message}" : $"Failed to download update: {ex.Message}";
+            UpdateStatusText = IsRussian ? $"Не удалось установить обновление: {ex.Message}" : $"Failed to install update: {ex.Message}";
             ShowNotification(UpdateStatusText);
         }
     }

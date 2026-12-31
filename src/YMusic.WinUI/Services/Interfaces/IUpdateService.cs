@@ -15,6 +15,7 @@ public interface IUpdateService
     UpdateInfo? PendingUpdate { get; }
     Task<UpdateInfo> CheckForUpdatesAsync(CancellationToken ct = default);
     Task<string> DownloadUpdateAsync(UpdateInfo update, IProgress<(double Percentage, long DownloadedBytes, long TotalBytes)>? progress = null, CancellationToken ct = default);
-    void InstallAndRestart(string? installerFilePath = null);
+    bool ApproveInstallOnExit(UpdateInfo update);
+    void InstallAndRestart(UpdateInfo update, string? installerFilePath = null);
     void SchedulePendingUpdateOnExit();
 }
