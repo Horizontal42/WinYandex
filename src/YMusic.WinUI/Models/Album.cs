@@ -197,6 +197,22 @@ public sealed partial class Album : ObservableObject
     }
 
     [JsonIgnore]
+    public string DisplayReleaseDateOrYear
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(ReleaseDate) &&
+                (DateTimeOffset.TryParse(ReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _) ||
+                 DateTimeOffset.TryParse(ReleaseDate, out _) ||
+                 DateTime.TryParse(ReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
+            {
+                return FormattedReleaseDate;
+            }
+            return Year.HasValue && Year.Value > 0 ? Year.Value.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        }
+    }
+
+    [JsonIgnore]
     public string FormattedShortReleaseDate
     {
         get
@@ -247,6 +263,7 @@ public sealed partial class Album : ObservableObject
         OnPropertyChanged(nameof(PreSaveBadgeText));
         OnPropertyChanged(nameof(FormattedReleaseDate));
         OnPropertyChanged(nameof(FormattedShortReleaseDate));
+        OnPropertyChanged(nameof(DisplayReleaseDateOrYear));
         OnPropertyChanged(nameof(PlayActionText));
         OnPropertyChanged(nameof(LikeActionText));
         OnPropertyChanged(nameof(ActionTooltip));
