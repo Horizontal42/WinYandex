@@ -285,6 +285,7 @@ public static class TrackMenuHelper
         var waveVm = App.GetService<WaveViewModel>();
         var fckService = App.GetService<IFckCensorService>();
 
+        var session = musicService.SessionToken;
         bool isDisliked = track.IsDisliked || musicService.IsTrackDisliked(track.Id);
         bool isLiked = track.IsLiked || musicService.IsTrackLiked(track.Id);
         bool isReplaced = track.IsReplaced || fckService.IsReplaced(track.Id);
@@ -362,8 +363,9 @@ public static class TrackMenuHelper
             try
             {
                 bool saved = isLiked
-                    ? await musicService.UnlikeTrackAsync(track.LibraryTrackId)
-                    : await musicService.LikeTrackAsync(track.LibraryTrackId);
+                    ? await musicService.UnlikeTrackAsync(track.LibraryTrackId, session)
+                    : await musicService.LikeTrackAsync(track.LibraryTrackId, session);
+                if (session.IsCancellationRequested) return;
                 if (!saved)
                 {
                     playerVm.ShowToast(GetLoc("TrackToast_LikeChangeFailed", isEn ? "Couldn't update favorites" : "Не удалось обновить избранное"));
@@ -398,14 +400,25 @@ public static class TrackMenuHelper
         {
             try
             {
+                bool wasLiked = musicService.IsTrackLiked(track.Id);
+                bool saved = isDisliked
+                    ? await musicService.UndislikeTrackAsync(track.Id, session)
+                    : await musicService.DislikeTrackAsync(track.LibraryTrackId, session);
+                if (session.IsCancellationRequested) return;
+                if (!saved)
+                {
+                    playerVm.ShowToast(!isDisliked && wasLiked && !musicService.IsTrackLiked(track.Id)
+                        ? (isEn ? "Dislike failed. Check whether the track is still in favorites."
+                                : "Не удалось поставить дизлайк. Проверьте, остался ли трек в избранном.")
+                        : (isEn ? "Couldn't update dislikes" : "Не удалось обновить отметку «Не нравится»"));
+                    return;
+                }
                 if (isDisliked)
                 {
-                    await musicService.UndislikeTrackAsync(track.Id);
                     playerVm.ShowToast(GetLoc("TrackToast_Undisliked", isEn ? "Removed from disliked" : "Удалено из «Не нравится»"));
                 }
                 else
                 {
-                    await musicService.DislikeTrackAsync(track.Id);
                     if (Track.IsSameTrackId(audioPlayer.CurrentTrack?.Id, track.Id))
                     {
                         if (audioPlayer.CurrentPlaybackMode == PlaybackMode.Wave)
@@ -446,6 +459,7 @@ public static class TrackMenuHelper
             try
             {
                 var playlists = await playerVm.GetUserPlaylistsAsync();
+                if (session.IsCancellationRequested) return;
                 addToPlaylistItem.Items.Clear();
 
                 if (playlists == null || playlists.Count == 0)
@@ -471,7 +485,8 @@ public static class TrackMenuHelper
                         {
                             long ownerUid = pl.Uid > 0 ? pl.Uid : (pl.Owner?.Uid ?? 0);
                             string? albumId = track.Albums?.FirstOrDefault()?.Id.ToString();
-                            bool ok = await musicService.AddTrackToPlaylistAsync(ownerUid, pl.Kind, track.Id, albumId);
+                            bool ok = await musicService.AddTrackToPlaylistAsync(ownerUid, pl.Kind, track.Id, albumId, session);
+                            if (session.IsCancellationRequested) return;
                             if (ok)
                             {
                                 string tpl = GetLoc("TrackToast_AddedToPlaylist", isEn ? "Added to \"{0}\"" : "Добавлено в плейлист «{0}»");
@@ -522,7 +537,8 @@ public static class TrackMenuHelper
                 {
                     try
                     {
-                        await playlistsVm.RemoveTrackFromCurrentPlaylistAsync(track);
+                        if (!session.IsCancellationRequested)
+                            await playlistsVm.RemoveTrackFromCurrentPlaylistAsync(track);
                     }
                     catch (Exception ex)
                     {

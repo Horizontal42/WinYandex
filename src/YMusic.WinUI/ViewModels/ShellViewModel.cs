@@ -324,15 +324,11 @@ public sealed partial class ShellViewModel : BaseViewModel
         {
             try
             {
-                string? storedToken = _credentialStorage.GetToken();
-                if (!string.IsNullOrWhiteSpace(storedToken))
-                {
-                    _musicService.SetOAuthToken(storedToken);
-                }
-
-                var profile = await _musicService.GetAccountStatusAsync();
+                var session = _musicService.SessionToken;
+                var profile = await _musicService.GetAccountStatusAsync(session);
                 RunOnUi(() =>
                 {
+                    if (session != _musicService.SessionToken) return;
                     if (profile != null)
                     {
                         CurrentUser = profile;
@@ -345,9 +341,9 @@ public sealed partial class ShellViewModel : BaseViewModel
                     }
                 });
 
-                if (profile != null)
+                if (profile != null && !session.IsCancellationRequested)
                 {
-                    _ = _musicService.EnsureLikedTracksLoadedAsync();
+                    _ = LoginViewModel.LoadPreferencesAsync(_musicService, session);
 
                     RunOnUi(() =>
                     {
