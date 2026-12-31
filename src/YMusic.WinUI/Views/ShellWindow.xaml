@@ -130,37 +130,13 @@
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-
-                <!-- Update Notification Banner -->
-                <InfoBar x:Name="UpdateInfoBar"
-                         IsOpen="{x:Bind ViewModel.IsUpdateBannerOpen, Mode=OneWay}"
-                         Severity="Informational"
-                         Title="{x:Bind ViewModel.UpdateBannerTitle, Mode=OneWay}"
-                         Message="{x:Bind ViewModel.UpdateBannerMessage, Mode=OneWay}"
-                         IsClosable="True"
-                         CloseButtonClick="UpdateInfoBar_CloseButtonClick">
-                    <InfoBar.ActionButton>
-                        <Button Content="{x:Bind ViewModel.UpdateBannerButtonText, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.OpenUpdatesCommand}"
-                                Padding="12,6"
-                                Margin="0,0,8,0"
-                                CornerRadius="4" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
-
-                <Frame x:Name="ContentFrame" IsNavigationStackEnabled="False" Grid.Row="1">
-                    <Frame.ContentTransitions>
-                        <TransitionCollection>
-                            <NavigationThemeTransition />
-                        </TransitionCollection>
-                    </Frame.ContentTransitions>
-                </Frame>
-            </Grid>
+            <Frame x:Name="ContentFrame" IsNavigationStackEnabled="False">
+                <Frame.ContentTransitions>
+                    <TransitionCollection>
+                        <NavigationThemeTransition />
+                    </TransitionCollection>
+                </Frame.ContentTransitions>
+            </Frame>
         </NavigationView>
 
         <!-- Fixed Bottom Player Bar (Hidden when Now Playing Drawer is open) -->

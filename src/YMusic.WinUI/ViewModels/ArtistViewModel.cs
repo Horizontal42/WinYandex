@@ -494,12 +494,13 @@ public sealed partial class ArtistViewModel : BaseViewModel
 
         try
         {
-            // Start all network calls immediately in parallel instead of waterfalling on EnsureLiked*
             static async Task SafeAsync(Task task)
             {
                 try { await task.ConfigureAwait(false); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] EnsureLiked warning: {ex.Message}"); }
             }
+
+            // Start all network calls in parallel instead of waterfalling on EnsureLiked*
             var ensureLikedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
             var ensureLikedArtistsTask = SafeAsync(_musicService.EnsureLikedArtistsLoadedAsync());
             var briefInfoTask = _musicService.GetArtistBriefInfoAsync(artistId, token);

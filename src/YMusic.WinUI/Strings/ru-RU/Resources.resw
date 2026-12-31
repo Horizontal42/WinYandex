@@ -364,4 +364,21 @@
   <data name="Fck_ClearConfirmButton" xml:space="preserve"><value>Очистить</value></data>
   <data name="Fck_Toast_DbRefreshed" xml:space="preserve"><value>База FckCensor обновлена: {0} треков</value></data>
   <data name="Fck_Toast_LocalDbCleared" xml:space="preserve"><value>Локальная база FckCensor очищена</value></data>
+  <data name="Update_Modal_TitleAvailable" xml:space="preserve"><value>Доступно обновление</value></data>
+  <data name="Update_Modal_TitleReady" xml:space="preserve"><value>Обновление готово</value></data>
+  <data name="Update_Modal_DeltaLabel" xml:space="preserve"><value>Дельта-патч</value></data>
+  <data name="Update_Modal_FullLabel" xml:space="preserve"><value>Полный пакет</value></data>
+  <data name="Update_Modal_ReadyStatus" xml:space="preserve"><value>Готово к установке</value></data>
+  <data name="Update_Modal_InstallRestart" xml:space="preserve"><value>Обновить и перезапустить</value></data>
+  <data name="Update_Modal_DownloadUpdate" xml:space="preserve"><value>Скачать и обновить</value></data>
+  <data name="Update_Modal_OnExit" xml:space="preserve"><value>При выходе</value></data>
+  <data name="Update_Modal_Later" xml:space="preserve"><value>Позже</value></data>
+  <data name="Update_Modal_SkipVersion" xml:space="preserve"><value>Пропустить эту версию</value></data>
+  <data name="Update_Toast_Skipped" xml:space="preserve"><value>Версия v{0} пропущена</value></data>
+  <data name="Update_Toast_OnExit" xml:space="preserve"><value>Обновление v{0} установится автоматически при закрытии WinYandex</value></data>
+  <data name="Update_Mode_Title" xml:space="preserve"><value>Режим обновлений</value></data>
+  <data name="Update_Mode_Desc" xml:space="preserve"><value>Выберите, как скачивать и устанавливать новые версии приложения</value></data>
+  <data name="Update_Mode_Auto" xml:space="preserve"><value>Автоматически (фон и при выходе)</value></data>
+  <data name="Update_Mode_Notify" xml:space="preserve"><value>Уведомлять и спрашивать</value></data>
+  <data name="Update_Mode_Manual" xml:space="preserve"><value>Только вручную</value></data>
 </root>

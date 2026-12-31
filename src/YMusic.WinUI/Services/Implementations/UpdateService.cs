@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -12,8 +13,12 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Velopack;
+using Velopack.Sources;
 using YMusic.WinUI.Models;
 using YMusic.WinUI.Services.Interfaces;
+using AppUpdateInfo = YMusic.WinUI.Models.UpdateInfo;
+using VeloUpdateInfo = Velopack.UpdateInfo;
 
 namespace YMusic.WinUI.Services.Implementations;
 
@@ -21,6 +26,36 @@ public sealed class UpdateService : IUpdateService
 {
     private const string RepoOwner = "pixiemays";
     private const string RepoName = "WinYandex";
+    private static readonly string RepoUrl = $"https://github.com/{RepoOwner}/{RepoName}";
+    private static readonly string DirectLatestDownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/latest/download/";
+
+    private UpdateManager? _activeVelopackManager;
+    private VeloUpdateInfo? _pendingVeloUpdate;
+    private AppUpdateInfo? _pendingAppUpdate;
+    private bool _isVelopackUpdateDownloaded;
+    private int _applyStarted;
+    private readonly SemaphoreSlim _downloadLock = new(1, 1);
+    private readonly Lazy<UpdateManager?> _primaryVelopackManager = new(() =>
+    {
+        try
+        {
+            return new UpdateManager(CreateGithubSource());
+        }
+        catch
+        {
+            return null;
+        }
+    });
+
+    private static GithubSource CreateGithubSource() =>
+        new(RepoUrl, accessToken: null, prerelease: false);
+
+    private static SimpleWebSource CreateDirectWebSource() =>
+        new(DirectLatestDownloadUrl);
+
+    public bool IsVelopackInstalled => _primaryVelopackManager.Value?.IsInstalled == true;
+    public bool IsUpdateReadyToInstall => _isVelopackUpdateDownloaded && _pendingVeloUpdate != null;
+    public AppUpdateInfo? PendingUpdate => _pendingAppUpdate;
     private static readonly HttpClient HttpClient = new()
     {
         Timeout = TimeSpan.FromSeconds(30)
@@ -66,14 +101,75 @@ public sealed class UpdateService : IUpdateService
 
     public string CurrentVersion => AppVersion;
 
-    public async Task<UpdateInfo> CheckForUpdatesAsync(CancellationToken ct = default)
+    public async Task<AppUpdateInfo> CheckForUpdatesAsync(CancellationToken ct = default)
     {
         string currentVer = CurrentVersion;
-        var info = new UpdateInfo
+        var info = new AppUpdateInfo
         {
             CurrentVersion = currentVer,
             IsUpdateAvailable = false
         };
+
+        if (IsVelopackInstalled)
+        {
+            try
+            {
+                UpdateManager mgr;
+                VeloUpdateInfo? veloUpdate = null;
+                try
+                {
+                    mgr = _primaryVelopackManager.Value ?? new UpdateManager(CreateGithubSource());
+                    veloUpdate = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
+                }
+                catch (Exception apiEx)
+                {
+                    Debug.WriteLine($"[UpdateService] Velopack GithubSource failed, trying SimpleWebSource fallback: {apiEx.Message}");
+                    mgr = new UpdateManager(CreateDirectWebSource());
+                    veloUpdate = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
+                }
+
+                if (veloUpdate != null)
+                {
+                    string latestVer = veloUpdate.TargetFullRelease.Version.ToString();
+                    bool isDelta = veloUpdate.DeltasToTarget != null && veloUpdate.DeltasToTarget.Length > 0;
+                    long dlBytes = isDelta
+                        ? veloUpdate.DeltasToTarget!.Sum(d => d.Size)
+                        : veloUpdate.TargetFullRelease.Size;
+                    bool alreadyReady = mgr.UpdatePendingRestart != null &&
+                                        mgr.UpdatePendingRestart.Version == veloUpdate.TargetFullRelease.Version;
+
+                    _activeVelopackManager = mgr;
+                    _pendingVeloUpdate = veloUpdate;
+                    _isVelopackUpdateDownloaded = alreadyReady;
+
+                    info.IsUpdateAvailable = true;
+                    info.IsVelopackUpdate = true;
+                    info.IsDeltaUpdate = isDelta;
+                    info.IsReadyToInstall = alreadyReady;
+                    info.LatestVersion = latestVer;
+                    info.ReleaseName = $"WinYandex v{latestVer}";
+                    info.DownloadSizeBytes = dlBytes;
+                    info.FileSizeBytes = dlBytes;
+                    info.HtmlUrl = $"{RepoUrl}/releases/tag/v{latestVer}";
+
+                    await PopulateReleaseNotesAsync(info, latestVer, ct).ConfigureAwait(false);
+                    _pendingAppUpdate = info;
+                }
+                else
+                {
+                    _isVelopackUpdateDownloaded = false;
+                    _pendingVeloUpdate = null;
+                    _pendingAppUpdate = null;
+                }
+
+                return info;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[UpdateService] Velopack CheckForUpdates error: {ex.Message}");
+                return info;
+            }
+        }
 
         try
         {
@@ -171,7 +267,7 @@ public sealed class UpdateService : IUpdateService
                 string fallbackClean = tagName.TrimStart('v', 'V');
                 info.ReleaseName = $"WinYandex {tagName}";
                 info.HtmlUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{tagName}";
-                info.AssetName = $"WinYandex-v{fallbackClean}-Setup-x64.exe";
+                info.AssetName = "WinYandex-win-Setup.exe";
                 info.DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{tagName}/{info.AssetName}";
                 info.ChecksumAssetUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{tagName}/SHA256SUMS.txt";
             }
@@ -179,96 +275,7 @@ public sealed class UpdateService : IUpdateService
             string cleanTag = tagName.TrimStart('v', 'V');
             info.LatestVersion = cleanTag;
 
-            bool isGenericChangelog = string.IsNullOrWhiteSpace(info.ReleaseNotes) ||
-                                     info.ReleaseNotes.Contains("Full Changelog", StringComparison.OrdinalIgnoreCase) ||
-                                     info.ReleaseNotes.Trim().StartsWith("**Full Changelog**", StringComparison.OrdinalIgnoreCase);
-
-            if (isGenericChangelog)
-            {
-                // 1. Try fetching CHANGELOG.md from GitHub raw repository
-                try
-                {
-                    string changelogUrl = $"https://raw.githubusercontent.com/{RepoOwner}/{RepoName}/main/CHANGELOG.md";
-                    using var clResponse = await HttpClient.GetAsync(changelogUrl, ct).ConfigureAwait(false);
-                    if (clResponse.IsSuccessStatusCode)
-                    {
-                        string clContent = await clResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                        string parsedNotes = ExtractReleaseNotesFromChangelog(clContent, cleanTag);
-                        if (!string.IsNullOrWhiteSpace(parsedNotes))
-                        {
-                            info.ReleaseNotes = parsedNotes;
-                            isGenericChangelog = false;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[UpdateService] Failed to load CHANGELOG.md from GitHub: {ex.Message}");
-                }
-
-                // 2. Fallback to local CHANGELOG.md if available
-                if (isGenericChangelog)
-                {
-                    try
-                    {
-                        string localChangelog = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md");
-                        if (File.Exists(localChangelog))
-                        {
-                            string localContent = File.ReadAllText(localChangelog);
-                            string parsedNotes = ExtractReleaseNotesFromChangelog(localContent, cleanTag);
-                            if (!string.IsNullOrWhiteSpace(parsedNotes))
-                            {
-                                info.ReleaseNotes = parsedNotes;
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"[UpdateService] Failed to load local CHANGELOG.md: {ex.Message}");
-                    }
-                }
-            }
-
-            // 3. Load Russian changelog (from raw CHANGELOG_ru.md on GitHub or local CHANGELOG_ru.md)
-            try
-            {
-                string changelogRuUrl = $"https://raw.githubusercontent.com/{RepoOwner}/{RepoName}/main/CHANGELOG_ru.md";
-                using var clRuResponse = await HttpClient.GetAsync(changelogRuUrl, ct).ConfigureAwait(false);
-                if (clRuResponse.IsSuccessStatusCode)
-                {
-                    string clRuContent = await clRuResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                    string parsedNotesRu = ExtractReleaseNotesFromChangelog(clRuContent, cleanTag);
-                    if (!string.IsNullOrWhiteSpace(parsedNotesRu))
-                    {
-                        info.ReleaseNotesRu = parsedNotesRu;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[UpdateService] Failed to load CHANGELOG_ru.md from GitHub: {ex.Message}");
-            }
-
-            if (string.IsNullOrWhiteSpace(info.ReleaseNotesRu))
-            {
-                try
-                {
-                    string localChangelogRu = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG_ru.md");
-                    if (File.Exists(localChangelogRu))
-                    {
-                        string localRuContent = File.ReadAllText(localChangelogRu);
-                        string parsedNotesRu = ExtractReleaseNotesFromChangelog(localRuContent, cleanTag);
-                        if (!string.IsNullOrWhiteSpace(parsedNotesRu))
-                        {
-                            info.ReleaseNotesRu = parsedNotesRu;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[UpdateService] Failed to load local CHANGELOG_ru.md: {ex.Message}");
-                }
-            }
+            await PopulateReleaseNotesAsync(info, cleanTag, ct).ConfigureAwait(false);
 
             // Attempt to extract expected SHA-256 hash from original release body (or fallback to release notes)
             if (!string.IsNullOrWhiteSpace(info.AssetName))
@@ -278,6 +285,10 @@ public sealed class UpdateService : IUpdateService
             }
 
             info.IsUpdateAvailable = IsNewerVersion(cleanTag, currentVer);
+            if (info.IsUpdateAvailable)
+            {
+                _pendingAppUpdate = info;
+            }
         }
         catch (Exception ex)
         {
@@ -285,6 +296,126 @@ public sealed class UpdateService : IUpdateService
         }
 
         return info;
+    }
+
+    private static async Task PopulateReleaseNotesAsync(AppUpdateInfo info, string cleanTag, CancellationToken ct)
+    {
+        bool isRussian = true;
+        try
+        {
+            if (App.Services != null)
+            {
+                isRussian = !string.Equals(App.Loc?.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch { }
+
+        bool isGenericEn = string.IsNullOrWhiteSpace(info.ReleaseNotes) ||
+                           info.ReleaseNotes.Contains("Full Changelog", StringComparison.OrdinalIgnoreCase) ||
+                           info.ReleaseNotes.Trim().StartsWith("**Full Changelog**", StringComparison.OrdinalIgnoreCase);
+
+        if (isRussian)
+        {
+            // Fetch only Russian changelog for RU users (fallback to EN only if RU is unavailable)
+            await TryLoadChangelogRuAsync(info, cleanTag, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(info.ReleaseNotesRu) && isGenericEn)
+            {
+                await TryLoadChangelogEnAsync(info, cleanTag, ct).ConfigureAwait(false);
+            }
+        }
+        else if (isGenericEn)
+        {
+            // Fetch only English changelog for EN users
+            await TryLoadChangelogEnAsync(info, cleanTag, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task TryLoadChangelogEnAsync(AppUpdateInfo info, string cleanTag, CancellationToken ct)
+    {
+        bool loaded = false;
+        try
+        {
+            string changelogUrl = $"https://raw.githubusercontent.com/{RepoOwner}/{RepoName}/main/CHANGELOG.md";
+            using var clResponse = await HttpClient.GetAsync(changelogUrl, ct).ConfigureAwait(false);
+            if (clResponse.IsSuccessStatusCode)
+            {
+                string clContent = await clResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                string parsedNotes = ExtractReleaseNotesFromChangelog(clContent, cleanTag);
+                if (!string.IsNullOrWhiteSpace(parsedNotes))
+                {
+                    info.ReleaseNotes = parsedNotes;
+                    loaded = true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[UpdateService] Failed to load CHANGELOG.md from GitHub: {ex.Message}");
+        }
+
+        if (!loaded)
+        {
+            try
+            {
+                string localChangelog = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md");
+                if (File.Exists(localChangelog))
+                {
+                    string localContent = File.ReadAllText(localChangelog);
+                    string parsedNotes = ExtractReleaseNotesFromChangelog(localContent, cleanTag);
+                    if (!string.IsNullOrWhiteSpace(parsedNotes))
+                    {
+                        info.ReleaseNotes = parsedNotes;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[UpdateService] Failed to load local CHANGELOG.md: {ex.Message}");
+            }
+        }
+    }
+
+    private static async Task TryLoadChangelogRuAsync(AppUpdateInfo info, string cleanTag, CancellationToken ct)
+    {
+        try
+        {
+            string changelogRuUrl = $"https://raw.githubusercontent.com/{RepoOwner}/{RepoName}/main/CHANGELOG_ru.md";
+            using var clRuResponse = await HttpClient.GetAsync(changelogRuUrl, ct).ConfigureAwait(false);
+            if (clRuResponse.IsSuccessStatusCode)
+            {
+                string clRuContent = await clRuResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                string parsedNotesRu = ExtractReleaseNotesFromChangelog(clRuContent, cleanTag);
+                if (!string.IsNullOrWhiteSpace(parsedNotesRu))
+                {
+                    info.ReleaseNotesRu = parsedNotesRu;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[UpdateService] Failed to load CHANGELOG_ru.md from GitHub: {ex.Message}");
+        }
+
+        if (string.IsNullOrWhiteSpace(info.ReleaseNotesRu))
+        {
+            try
+            {
+                string localChangelogRu = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG_ru.md");
+                if (File.Exists(localChangelogRu))
+                {
+                    string localRuContent = File.ReadAllText(localChangelogRu);
+                    string parsedNotesRu = ExtractReleaseNotesFromChangelog(localRuContent, cleanTag);
+                    if (!string.IsNullOrWhiteSpace(parsedNotesRu))
+                    {
+                        info.ReleaseNotesRu = parsedNotesRu;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[UpdateService] Failed to load local CHANGELOG_ru.md: {ex.Message}");
+            }
+        }
     }
 
     private static async Task<string?> TryResolveLatestTagFromWebRedirectAsync(CancellationToken ct)
@@ -314,10 +445,40 @@ public sealed class UpdateService : IUpdateService
     }
 
     public async Task<string> DownloadUpdateAsync(
-        UpdateInfo update,
+        AppUpdateInfo update,
         IProgress<(double Percentage, long DownloadedBytes, long TotalBytes)>? progress = null,
         CancellationToken ct = default)
     {
+        await _downloadLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (update.IsVelopackUpdate && _activeVelopackManager != null && _pendingVeloUpdate != null)
+        {
+            if (_isVelopackUpdateDownloaded &&
+                _activeVelopackManager.UpdatePendingRestart?.Version == _pendingVeloUpdate.TargetFullRelease.Version)
+            {
+                progress?.Report((100.0, update.DownloadSizeBytes, update.DownloadSizeBytes));
+                update.IsReadyToInstall = true;
+                return "velopack:ready";
+            }
+
+            await _activeVelopackManager.DownloadUpdatesAsync(
+                _pendingVeloUpdate,
+                pct =>
+                {
+                    long done = update.DownloadSizeBytes > 0
+                        ? (long)(update.DownloadSizeBytes * Math.Clamp(pct, 0, 100) / 100.0)
+                        : 0;
+                    progress?.Report((pct, done, update.DownloadSizeBytes));
+                },
+                ct).ConfigureAwait(false);
+
+            _isVelopackUpdateDownloaded = true;
+            update.IsReadyToInstall = true;
+            _pendingAppUpdate = update;
+            return "velopack:ready";
+        }
+
         if (string.IsNullOrWhiteSpace(update.DownloadUrl))
         {
             throw new InvalidOperationException("No download URL available for update.");
@@ -413,6 +574,11 @@ public sealed class UpdateService : IUpdateService
         await VerifyUpdateIntegrityAsync(filePath, update.ExpectedSha256, fileName, ct).ConfigureAwait(false);
 
         return filePath;
+        }
+        finally
+        {
+            _downloadLock.Release();
+        }
     }
 
     public static async Task VerifyUpdateIntegrityAsync(
@@ -483,9 +649,22 @@ public sealed class UpdateService : IUpdateService
     private static string? _lastVerifiedFilePath;
     private static string? _lastVerifiedSha256;
 
-    public void InstallAndRestart(string installerFilePath)
+    public void InstallAndRestart(string? installerFilePath = null)
     {
-        if (!File.Exists(installerFilePath))
+        if (IsVelopackInstalled &&
+            _activeVelopackManager != null &&
+            _pendingVeloUpdate != null &&
+            _isVelopackUpdateDownloaded)
+        {
+            if (Interlocked.Exchange(ref _applyStarted, 1) != 0) return;
+            var mgr = _activeVelopackManager;
+            var target = _pendingVeloUpdate.TargetFullRelease;
+            try { App.ShutdownServices(); } catch { }
+            mgr.ApplyUpdatesAndRestart(target);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(installerFilePath) || !File.Exists(installerFilePath))
         {
             throw new FileNotFoundException("Installer file was not found", installerFilePath);
         }
@@ -554,6 +733,25 @@ public sealed class UpdateService : IUpdateService
         {
             Debug.WriteLine($"[UpdateService] InstallAndRestart failed: {ex.Message}");
             throw;
+        }
+    }
+
+    public void SchedulePendingUpdateOnExit()
+    {
+        if (Volatile.Read(ref _applyStarted) != 0) return;
+        if (!IsVelopackInstalled || !_isVelopackUpdateDownloaded || _activeVelopackManager == null || _pendingVeloUpdate == null)
+        {
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _applyStarted, 1) != 0) return;
+        try
+        {
+            _activeVelopackManager.WaitExitThenApplyUpdates(_pendingVeloUpdate.TargetFullRelease, silent: true, restart: false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[UpdateService] SchedulePendingUpdateOnExit failed: {ex.Message}");
         }
     }
 

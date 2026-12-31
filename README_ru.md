@@ -131,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File scripts/package_release.ps1
 
 Особая благодарность контрибьюторам, помогающим развивать WinYandex и повышать его безопасность:
 * [@psyattack](https://github.com/psyattack) — аудит безопасности, шифрование OAuth-токенов через Windows DPAPI и проверка контрольных сумм SHA-256 при обновлении ([#1](https://github.com/pixiemays/WinYandex/pull/1)).
-* [@Horizontal42](https://github.com/Horizontal42) — централизация обработки медиаклавиш, секция «В вашей коллекции» у артистов, переход в альбом по клику на название трека и навигация сайдбара ([#2](https://github.com/pixiemays/WinYandex/pull/2), [#3](https://github.com/pixiemays/WinYandex/pull/3), [#4](https://github.com/pixiemays/WinYandex/pull/4), [#5](https://github.com/pixiemays/WinYandex/pull/5)).
+* [@Horizontal42](https://github.com/Horizontal42) — централизация обработки медиаклавиш, секция «В вашей коллекции» у артистов, переход в альбом по клику на название трека, навигация сайдбара, прогресс и перемотка в SMTC, полная дата релиза и единый диалог сведений о треке, параллельная загрузка батчей треков ([#2](https://github.com/pixiemays/WinYandex/pull/2), [#3](https://github.com/pixiemays/WinYandex/pull/3), [#4](https://github.com/pixiemays/WinYandex/pull/4), [#5](https://github.com/pixiemays/WinYandex/pull/5), [#6](https://github.com/pixiemays/WinYandex/pull/6), [#7](https://github.com/pixiemays/WinYandex/pull/7), [#8](https://github.com/pixiemays/WinYandex/pull/8)).
 
 ---
 

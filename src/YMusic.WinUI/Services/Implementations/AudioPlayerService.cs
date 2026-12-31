@@ -2895,6 +2895,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         if (_settingChangedHandler != null) _settingsService.SettingChanged -= _settingChangedHandler;
         if (_trackReplacementChangedHandler != null) _fckCensorService.TrackReplacementChanged -= _trackReplacementChangedHandler;
         if (_equalizerChangedHandler != null) _equalizerService.EqualizerChanged -= _equalizerChangedHandler;
+        _smtc.PlaybackPositionChangeRequested -= OnSmtcPlaybackPositionChangeRequested;
 
         _positionTimer.Stop();
         _positionTimer.Dispose();

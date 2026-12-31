@@ -1764,6 +1764,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     {
         if (CurrentTrack == null) return;
         var track = CurrentTrack;
+
         string qualityInfo = CurrentQuality != null && !string.IsNullOrWhiteSpace(CurrentQuality.DisplayText)
             ? CurrentQuality.DisplayText
             : GetPreferenceDisplayName(SelectedQualityPreference);

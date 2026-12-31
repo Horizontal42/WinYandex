@@ -137,15 +137,6 @@
                 </ScrollViewer>
             </Border>
 
-            <!-- Feedback / Status InfoBar -->
-            <InfoBar IsOpen="{x:Bind ViewModel.HasNotification, Mode=OneWay}"
-                     Visibility="{x:Bind ViewModel.HasNotification, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                     Severity="Informational"
-                     Title="{x:Bind ViewModel.NotificationTitle, Mode=OneWay}"
-                     Message="{x:Bind ViewModel.NotificationMessage, Mode=OneWay}"
-                     IsClosable="True"
-                     CloseButtonClick="NotificationInfoBar_CloseButtonClick" />
-
             <!-- ========================================== -->
             <!-- DYNAMIC SETTINGS CONTENT CONTAINER         -->
             <!-- ========================================== -->
@@ -199,13 +190,16 @@
                                            FontWeight="Bold" />
                                 
                                 <!-- Yandex Plus Badge -->
-                                <Border Padding="8,3"
-                                        CornerRadius="12"
-                                        Background="#FFD700"
+                                <Border Padding="7,2"
+                                        CornerRadius="6"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center"
                                         Visibility="{x:Bind ViewModel.User.HasPlus, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE735;" FontSize="11" Foreground="#000000" />
-                                        <TextBlock Text="PLUS" FontSize="11" FontWeight="Bold" Foreground="#000000" />
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE735;" FontSize="10" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <TextBlock Text="PLUS" FontSize="10" FontWeight="Bold" CharacterSpacing="60" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -2202,6 +2196,9 @@
                                 <Border Padding="6,2" CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                     <TextBlock Text="{x:Bind ViewModel.AppVersionText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </Border>
+                                <Border Padding="6,2" CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <TextBlock Text="{x:Bind ViewModel.UpdateChannelBadgeText, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Border>
                             </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.AboutDescText, Mode=OneWay}"
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -2234,6 +2231,29 @@
                             </Button>
                         </StackPanel>
                     </Grid>
+
+                    <!-- Update Mode Selector -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind ViewModel.UpdateModeTitle, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="{x:Bind ViewModel.UpdateModeDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{x:Bind ViewModel.UpdateModeOptions, Mode=OneWay}"
+                                      SelectedIndex="{x:Bind ViewModel.SelectedUpdateModeIndex, Mode=TwoWay}"
+                                      MinWidth="260"
+                                      VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
 
                     <!-- Update Status Message -->
                     <TextBlock Text="{x:Bind ViewModel.UpdateStatusText, Mode=OneWay}"

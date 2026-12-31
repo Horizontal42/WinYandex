@@ -364,4 +364,21 @@
   <data name="Fck_ClearConfirmButton" xml:space="preserve"><value>Clear</value></data>
   <data name="Fck_Toast_DbRefreshed" xml:space="preserve"><value>FckCensor database refreshed: {0} tracks</value></data>
   <data name="Fck_Toast_LocalDbCleared" xml:space="preserve"><value>Local FckCensor database cleared</value></data>
+  <data name="Update_Modal_TitleAvailable" xml:space="preserve"><value>Update Available</value></data>
+  <data name="Update_Modal_TitleReady" xml:space="preserve"><value>Update Ready</value></data>
+  <data name="Update_Modal_DeltaLabel" xml:space="preserve"><value>Delta patch</value></data>
+  <data name="Update_Modal_FullLabel" xml:space="preserve"><value>Full package</value></data>
+  <data name="Update_Modal_ReadyStatus" xml:space="preserve"><value>Ready to install</value></data>
+  <data name="Update_Modal_InstallRestart" xml:space="preserve"><value>Update &amp; Restart</value></data>
+  <data name="Update_Modal_DownloadUpdate" xml:space="preserve"><value>Download &amp; Update</value></data>
+  <data name="Update_Modal_OnExit" xml:space="preserve"><value>On Exit</value></data>
+  <data name="Update_Modal_Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Update_Modal_SkipVersion" xml:space="preserve"><value>Skip this version</value></data>
+  <data name="Update_Toast_Skipped" xml:space="preserve"><value>Skipped version v{0}</value></data>
+  <data name="Update_Toast_OnExit" xml:space="preserve"><value>Update v{0} will install automatically when WinYandex closes</value></data>
+  <data name="Update_Mode_Title" xml:space="preserve"><value>Update mode</value></data>
+  <data name="Update_Mode_Desc" xml:space="preserve"><value>Choose how new versions are downloaded and installed</value></data>
+  <data name="Update_Mode_Auto" xml:space="preserve"><value>Automatic (background &amp; on exit)</value></data>
+  <data name="Update_Mode_Notify" xml:space="preserve"><value>Notify and ask</value></data>
+  <data name="Update_Mode_Manual" xml:space="preserve"><value>Manual only</value></data>
 </root>

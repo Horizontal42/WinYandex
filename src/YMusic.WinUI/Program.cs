@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Velopack;
 using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI;
@@ -16,6 +17,8 @@ namespace YMusic.WinUI;
 public static class Program
 {
     private const string InstanceKey = "YMusic_WinUI_SingleInstance_AppKey";
+    private const string LegacyInnoUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{D418A7C5-F3B0-4A3C-9A52-2A16976F5E3E}_is1";
+    private static int _legacyCleanupStarted;
 
     [DllImport("shell32.dll", SetLastError = true)]
     private static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
@@ -28,6 +31,12 @@ public static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Velopack MUST run first before WinUI / SingleInstance redirection so install/update/uninstall hooks execute cleanly.
+        VelopackApp.Build()
+            .SetAppUserModelId("WinYandex")
+            .OnFirstRun(_ => TryRunLegacyInnoCleanupInBackground())
+            .Run();
+
         string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic", "startup.log");
         void Log(string msg)
         {
@@ -75,6 +84,112 @@ public static class Program
         {
             Log($"Application.Start exception: {ex}");
         }
+    }
+
+    public static void TryRunLegacyInnoCleanupInBackground()
+    {
+        if (Interlocked.Exchange(ref _legacyCleanupStarted, 1) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic", "startup.log");
+            void Log(string msg)
+            {
+                try { File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] [InnoCleanup] {msg}\n"); } catch { }
+            }
+
+            try
+            {
+                await Task.Delay(3000).ConfigureAwait(false);
+
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(LegacyInnoUninstallKey);
+                if (key == null)
+                {
+                    return;
+                }
+
+                string? rawUninstall = key.GetValue("UninstallString") as string;
+                string? installLocation = key.GetValue("InstallLocation") as string;
+                if (string.IsNullOrWhiteSpace(rawUninstall))
+                {
+                    return;
+                }
+
+                string uninstallExe = rawUninstall.Trim().Trim('"');
+                string? processPath = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(processPath))
+                {
+                    return;
+                }
+
+                // Never uninstall ourselves if running from the legacy Inno Setup directory.
+                if (!string.IsNullOrWhiteSpace(installLocation))
+                {
+                    string normalizedInstall = Path.GetFullPath(installLocation.Trim()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    string normalizedProcess = Path.GetFullPath(processPath);
+                    if (normalizedProcess.StartsWith(normalizedInstall, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Log("Skipped: current process is running from legacy Inno Setup install location.");
+                        return;
+                    }
+                }
+
+                if (!File.Exists(uninstallExe))
+                {
+                    Log($"Skipped: uninstaller not found at {uninstallExe}");
+                    return;
+                }
+
+                string desktopShortcutPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    "WinYandex.lnk");
+                bool hadDesktopShortcut = File.Exists(desktopShortcutPath);
+
+                Log($"Starting silent legacy uninstall: {uninstallExe}");
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = uninstallExe,
+                    Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+
+                if (proc != null)
+                {
+                    bool exited = proc.WaitForExit(30000);
+                    Log(exited ? $"Legacy uninstaller exited with code {proc.ExitCode}." : "Legacy uninstaller timed out after 30s.");
+                }
+
+                // Inno Setup spawns a detached worker in %TEMP% and exits early; wait for the uninstall key to disappear.
+                for (int i = 0; i < 10; i++)
+                {
+                    using var checkKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(LegacyInnoUninstallKey);
+                    if (checkKey == null)
+                    {
+                        break;
+                    }
+                    await Task.Delay(500).ConfigureAwait(false);
+                }
+
+                // Immediately recreate Velopack shortcuts in case unins000.exe removed the shared WinYandex.lnk.
+                var locations = Velopack.Windows.ShortcutLocation.StartMenuRoot;
+                if (hadDesktopShortcut)
+                {
+                    locations |= Velopack.Windows.ShortcutLocation.Desktop;
+                }
+#pragma warning disable CS0618
+                new Velopack.Windows.Shortcuts().CreateShortcutForThisExe(locations);
+#pragma warning restore CS0618
+                Log($"Recreated Velopack shortcuts ({locations}).");
+            }
+            catch (Exception ex)
+            {
+                Log($"Error during legacy Inno cleanup: {ex.Message}");
+            }
+        });
     }
 
     private static bool DecideRedirection()

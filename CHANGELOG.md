@@ -3,6 +3,28 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.3] — 2027-01-01
+
+### Auto-Updates (Velopack)
+* **Instant Delta Auto-Updates**: migrated installer and updater to Velopack (`1.2.161`) with automatic binary delta patches (~0.3 MB instead of downloading a full installer), seamless one-time silent cleanup of legacy Inno Setup installations (preserving all settings, tokens, cache, and shortcuts), and GitHub CDN fallback when API rate limits apply.
+* **Update Modes & Modal Dialog**: replaced the top update banner with a theme-matched Fluent 2 update modal featuring Markdown release notes, inline download progress, **Update & Restart**, **On Exit** silent install, **Skip this version**, and configurable update modes in **Settings → About** (`Automatic`, `Notify and ask`, `Manual only`).
+
+### Interface & Performance
+* **Floating Settings Notifications**: removed the static top `InfoBar` in `ProfilePage` (no more vertical layout shifts when toggling options), routed action confirmations and errors to the floating bottom-center Toast, and silenced redundant toggle spam.
+* **Theme-Aware Plus Badge**: redesigned the Yandex Plus badge on the Profile card to follow the active Light / Dark / OLED / Custom theme instead of hardcoded yellow/black colors.
+* **~25% Smaller Distribution**: switched from the monolithic `Microsoft.WindowsAppSDK` metapackage to modular SDK packages (dropping ~48 MB of unused AI/ML/Search/Widgets runtimes), limited satellite resources to `ru;en`, disabled Release PDB output, cached the primary `UpdateManager`, and loaded only the active language changelog (~60 MB smaller install footprint, ~24 MB smaller setup executable).
+
+---
+## [1.1.2] — 2027-01-01
+
+### Enhancements & Performance
+* **SMTC Timeline & Seeking**: `AudioPlayerService` now reports playback position and duration to Windows `SystemMediaTransportControls` (~1 Hz updates plus immediate sync on play, pause, seek, and track changes) and handles `PlaybackPositionChangeRequested` so seeking works from Windows media flyouts and GSMTC clients ([#6](https://github.com/pixiemays/WinYandex/pull/6)).
+* **Full Album Release Date & Unified Track Details**: added `Album.DisplayReleaseDateOrYear` for album headers in Explore and Playlists, unified the Track Details dialog into `TrackMenuHelper.ShowTrackDetailsDialogAsync` (adding release date and removing duplicate code from `PlayerBarViewModel`), auto-selected text when focusing the sidebar search box, sanitized downloaded track filenames (trailing dots/spaces, 120-char cap, Windows reserved device names), and reset recycled more-button state ([#7](https://github.com/pixiemays/WinYandex/pull/7)).
+* **Parallel Track Loading & Artist Collection Fix**: `YandexMusicService.GetTracksAsync` now fetches batches of 100 tracks in parallel (up to 4 concurrent) with preserved order and per-batch error isolation, `EnsureLiked*` calls run in parallel without blocking artist/album/playlist pages, `_likedTracksLoaded` is marked on empty accounts, artist "In Your Collection" matches strictly by `artistId`, and `IsSingleOrEp` uses word-boundary `\bep\b` matching ([#8](https://github.com/pixiemays/WinYandex/pull/8)).
+
+Thanks to [@Horizontal42](https://github.com/Horizontal42) for all contributions in this release!
+
+---
 ## [1.1.1] — 2026-12-31
 
 ### Fixes & Stability
