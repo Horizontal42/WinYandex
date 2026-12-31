@@ -1804,8 +1804,9 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 return;
             }
 
-            _musicService.SetOAuthToken(token);
-            var profile = await _musicService.GetAccountStatusAsync();
+            var session = _musicService.SessionToken;
+            var profile = await _musicService.GetAccountStatusAsync(session);
+            if (session != _musicService.SessionToken) return;
             if (profile == null && _loginViewModel.CurrentUser != null)
             {
                 profile = _loginViewModel.CurrentUser;

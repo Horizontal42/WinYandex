@@ -925,15 +925,6 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     [RelayCommand]
     public async Task LoadPlaylistsAsync()
     {
-        if (string.IsNullOrWhiteSpace(_musicService.CurrentToken))
-        {
-            var token = _credentialStorage.GetToken();
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                _musicService.SetOAuthToken(token);
-            }
-        }
-
         string? userId = _credentialStorage.GetUserId();
         if (string.IsNullOrWhiteSpace(userId))
         {

@@ -7,9 +7,10 @@ namespace YMusic.WinUI.Services.Interfaces;
 public interface IYandexMusicService
 {
     string? CurrentToken { get; }
+    CancellationToken SessionToken { get; }
     void SetOAuthToken(string token);
 
-    event EventHandler? UnauthorizedResponseReceived;
+    event EventHandler<CancellationToken>? UnauthorizedResponseReceived;
     event EventHandler? ConnectionChanged;
     bool HasConnectionError { get; }
     event EventHandler? RegionRestrictionDetected;

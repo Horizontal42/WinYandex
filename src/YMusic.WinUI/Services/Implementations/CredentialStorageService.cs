@@ -336,6 +336,8 @@ public sealed class CredentialStorageService : ICredentialStorageService
     {
         lock (_lock)
         {
+            // Do not reload a stale file or credential if a storage backend could not remove it.
+            _hasLoadedInitialCredentials = true;
             _cachedToken = null;
             _cachedUserId = null;
 

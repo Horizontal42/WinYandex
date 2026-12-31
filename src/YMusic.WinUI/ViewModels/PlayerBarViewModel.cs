@@ -1573,7 +1573,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             bool wasLiked = _musicService.IsTrackLiked(track.Id);
             IsCurrentTrackDisliked = true;
             IsCurrentTrackLiked = false;
-            if (!await _musicService.DislikeTrackAsync(track.Id))
+            if (!await _musicService.DislikeTrackAsync(track.LibraryTrackId))
             {
                 if (Track.IsSameTrackId(CurrentTrack?.Id, track.Id))
                 {

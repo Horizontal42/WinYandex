@@ -14,7 +14,6 @@ public sealed partial class ExploreViewModel : BaseViewModel
     private readonly IYandexMusicService _musicService;
     private readonly IAudioPlayerService _audioPlayer;
     private readonly ITrackPlaybackCoordinator _playbackCoordinator;
-    private readonly ICredentialStorageService _credentialStorage;
     private readonly IPinnedItemsService _pinnedItemsService;
     private readonly ISettingsService _settingsService;
 
@@ -236,7 +235,6 @@ public sealed partial class ExploreViewModel : BaseViewModel
         IYandexMusicService musicService,
         IAudioPlayerService audioPlayer,
         ITrackPlaybackCoordinator playbackCoordinator,
-        ICredentialStorageService credentialStorage,
         IPinnedItemsService pinnedItemsService,
         ISettingsService settingsService)
     {
@@ -244,7 +242,6 @@ public sealed partial class ExploreViewModel : BaseViewModel
         _musicService = musicService;
         _audioPlayer = audioPlayer;
         _playbackCoordinator = playbackCoordinator;
-        _credentialStorage = credentialStorage;
         _pinnedItemsService = pinnedItemsService;
         _settingsService = settingsService;
 
@@ -301,15 +298,6 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
         try
         {
-            if (string.IsNullOrWhiteSpace(_musicService.CurrentToken))
-            {
-                var token = _credentialStorage.GetToken();
-                if (!string.IsNullOrWhiteSpace(token))
-                {
-                    _musicService.SetOAuthToken(token);
-                }
-            }
-
             var personalTask = _musicService.GetPersonalPlaylistsAsync();
             var editorialTask = _musicService.GetEditorialPlaylistsAsync();
             var albumsTask = _musicService.GetNewReleasesAsync();
