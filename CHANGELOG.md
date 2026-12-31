@@ -3,6 +3,20 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.4] — 2027-01-01
+
+### New Features
+* **All Artist Tracks View**: added a dedicated **All Tracks** view on the artist page that immediately shows popular tracks and loads the rest of the artist's catalog in parallel (up to 4 concurrent requests, capped at 5,000 tracks) with like/playback sync and quick back navigation ([#11](https://github.com/pixiemays/WinYandex/pull/11)).
+* **Configurable Loudness Target (LUFS)**: added a target loudness slider (`-24` to `-6 LUFS`, default `-14 LUFS`) under Audio Settings for EBU R128 volume normalization with live gain recomputation ([#13](https://github.com/pixiemays/WinYandex/pull/13)).
+
+### Security & Stability
+* **Security Hardening**: blocked Zip Slip path traversal during `.wytheme` archive extraction with atomic temp-folder import, zeroed unmanaged credential buffers before freeing, added pre-launch SHA-256 re-verification on fallback installer execution, hardened OBS overlay `Host` validation and SSE client limits, validated `https://*.genius.com` for lyrics fetches, and restricted FckCensor file cleanup to managed files ([#10](https://github.com/pixiemays/WinYandex/pull/10)).
+* **Audio, Cache & Startup Hardening**: synchronized crossfade transitions (`_crossfadeLock`), protected active cache entries during LRU eviction, added `IDisposable` + safe dirty-flag clearing to `SettingsService`, added `_authGeneration` guards for liked/disliked loads, added a 15-second cooldown to `YandexBypassProxy.ReportProxyFailure`, and hardened single-instance startup handling in `Program.cs` ([#14](https://github.com/pixiemays/WinYandex/pull/14)).
+* **UI Lifecycle & Filter Fixes**: made `TrackListFilter` null-safe with atomic revisions and auto-scroll-to-top in Liked Tracks ([#9](https://github.com/pixiemays/WinYandex/pull/9)); fixed `App.xaml` `BasedOn` implicit button styles, `MiniEqualizerControl` viewport pausing, `WavePage` `ItemsRepeater` virtualization, `Bindings.StopTracking()` page cleanup, and ViewModel race/disposal guards across PlayerBar, Explore, Playlists, Search, Wave, and PinnedNavManager ([#15](https://github.com/pixiemays/WinYandex/pull/15)).
+
+Thanks to [@Horizontal42](https://github.com/Horizontal42) for all contributions in this release!
+
+---
 ## [1.1.3] — 2027-01-01
 
 ### Auto-Updates (Velopack)
