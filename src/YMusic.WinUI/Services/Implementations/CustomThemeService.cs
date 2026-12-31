@@ -62,8 +62,15 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
         ThemesDirectory = Path.Combine(appData, "WinYandex", "Themes");
     }
 
+    private bool _isInitialized;
+
     public void Initialize()
     {
+        lock (_lock)
+        {
+            if (_isInitialized || _disposed) return;
+            _isInitialized = true;
+        }
         string themeKey = _settingsService.AppTheme;
         bool isBuiltIn = string.IsNullOrWhiteSpace(themeKey) ||
                          themeKey.Equals("dark", StringComparison.OrdinalIgnoreCase) ||
@@ -294,14 +301,48 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
 
                 if (ext is ".wytheme" or ".zip")
                 {
-                    string targetDir = Path.Combine(ThemesDirectory, SanitizeFileName(fileName));
-                    if (Directory.Exists(targetDir))
+                    string safeName = SanitizeFileName(fileName);
+                    string themesRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ThemesDirectory)) + Path.DirectorySeparatorChar;
+                    string targetDir = Path.GetFullPath(Path.Combine(ThemesDirectory, safeName));
+                    if (!targetDir.StartsWith(themesRoot, StringComparison.OrdinalIgnoreCase))
                     {
-                        Directory.Delete(targetDir, true);
+                        return null;
                     }
-                    Directory.CreateDirectory(targetDir);
 
-                    ZipFile.ExtractToDirectory(sourceFilePath, targetDir);
+                    string tempDir = Path.Combine(ThemesDirectory, $".import_{Guid.NewGuid():N}");
+                    string tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tempDir)) + Path.DirectorySeparatorChar;
+                    try
+                    {
+                        Directory.CreateDirectory(tempDir);
+                        using (var archive = ZipFile.OpenRead(sourceFilePath))
+                        {
+                            foreach (var entry in archive.Entries)
+                            {
+                                string destPath = Path.GetFullPath(Path.Combine(tempDir, entry.FullName));
+                                if (!destPath.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    throw new InvalidOperationException($"Zip Slip entry blocked: {entry.FullName}");
+                                }
+                                if (string.IsNullOrEmpty(entry.Name))
+                                {
+                                    Directory.CreateDirectory(destPath);
+                                    continue;
+                                }
+                                var entryDir = Path.GetDirectoryName(destPath);
+                                if (!string.IsNullOrEmpty(entryDir)) Directory.CreateDirectory(entryDir);
+                                entry.ExtractToFile(destPath, overwrite: true);
+                            }
+                        }
+                        if (Directory.Exists(targetDir))
+                        {
+                            Directory.Delete(targetDir, true);
+                        }
+                        Directory.Move(tempDir, targetDir);
+                    }
+                    finally
+                    {
+                        try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+                    }
 
                     ReloadThemesInternal();
 
@@ -708,7 +749,12 @@ public sealed class CustomThemeService : ICustomThemeService, IDisposable
     private static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();
-        return new string(name.Where(c => !invalid.Contains(c)).ToArray());
+        string cleaned = new string((name ?? string.Empty).Where(c => !invalid.Contains(c)).ToArray()).Trim().TrimEnd('.', ' ');
+        if (string.IsNullOrWhiteSpace(cleaned) || cleaned is "." or "..")
+        {
+            return $"theme_{Guid.NewGuid():N}";
+        }
+        return cleaned;
     }
 
     public void Dispose()

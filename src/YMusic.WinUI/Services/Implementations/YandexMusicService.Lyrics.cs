@@ -921,8 +921,16 @@ public sealed partial class YandexMusicService
 
     private static async Task<string?> FetchGeniusStringAsync(string url, CancellationToken cancellationToken)
     {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            (!uri.Host.Equals("genius.com", StringComparison.OrdinalIgnoreCase) &&
+             !uri.Host.EndsWith(".genius.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
         // 1. Try Windows built-in curl.exe (native TLS stack safely handles Cloudflare on genius.com)
-        string? curlOutput = await FetchViaCurlAsync(url, cancellationToken).ConfigureAwait(false);
+        string? curlOutput = await FetchViaCurlAsync(uri.AbsoluteUri, cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(curlOutput) && !curlOutput.Contains("Enable JavaScript and cookies to continue"))
         {
             return curlOutput;
@@ -931,11 +939,15 @@ public sealed partial class YandexMusicService
         // 2. Fallback to HttpClient
         try
         {
-            using var resp = await _geniusHttpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            using var resp = await _geniusHttpClient.GetAsync(uri, cancellationToken).ConfigureAwait(false);
             if (resp.IsSuccessStatusCode)
             {
                 return await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch { }
 
@@ -1001,6 +1013,10 @@ public sealed partial class YandexMusicService
             {
                 return output;
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
