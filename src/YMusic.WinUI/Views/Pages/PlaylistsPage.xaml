@@ -998,6 +998,11 @@
                                  PlaceholderText="{x:Bind ViewModel.ImportCustomTitlePlaceholder, Mode=OneWay}"
                                  IsEnabled="{x:Bind ViewModel.IsNotImporting, Mode=OneWay}" />
 
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.IsImportedPlaylistPublic, Mode=TwoWay}"
+                                      OnContent="{x:Bind ViewModel.PlaylistPublicToggleText, Mode=OneWay}"
+                                      OffContent="{x:Bind ViewModel.PlaylistPrivateToggleText, Mode=OneWay}"
+                                      IsEnabled="{x:Bind ViewModel.IsNotImporting, Mode=OneWay}" />
+
                         <!-- Progress Bar during import -->
                         <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsImporting, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                             <ProgressBar Value="{x:Bind ViewModel.ImportProgressValue, Mode=OneWay}" Maximum="100" />
@@ -1026,13 +1031,10 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- Success / Finished State -->
+                    <!-- Finished imports may include skipped or unconfirmed tracks. -->
                     <StackPanel Spacing="16" Visibility="{x:Bind ViewModel.IsImportFinished, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE73E;" FontSize="24" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
-                            <TextBlock Text="{x:Bind ViewModel.ImportResultSummary, Mode=OneWay}"
-                                       FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        </StackPanel>
+                        <TextBlock Text="{x:Bind ViewModel.ImportResultSummary, Mode=OneWay}"
+                                   FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
 
                         <Grid Margin="0,8,0,0">
                             <Button Content="{x:Bind ViewModel.CloseButtonText, Mode=OneWay}"

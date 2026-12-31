@@ -829,8 +829,9 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         bool isPublic = true,
         CancellationToken cancellationToken = default)
     {
+        int generation = Volatile.Read(ref _authGeneration);
         var userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(userId))
+        if (generation != Volatile.Read(ref _authGeneration) || string.IsNullOrWhiteSpace(userId))
         {
             return null;
         }
@@ -847,7 +848,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 pairs.Add(new("description", description));
             }
 
-            var content = new FormUrlEncodedContent(pairs);
+            using var content = new FormUrlEncodedContent(pairs);
 
             using var response = await SendRequestAsync(
                 HttpMethod.Post,
@@ -859,7 +860,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             {
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                return apiResult?.Result;
+                return generation == Volatile.Read(ref _authGeneration) ? apiResult?.Result : null;
             }
         }
         catch (Exception ex)
@@ -965,56 +966,51 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         long ownerUid,
         int kind,
         int trackIndex,
+        string expectedTrackId,
+        int expectedRevision,
         CancellationToken cancellationToken = default)
     {
-        if (ownerUid <= 0)
-        {
-            var myUserId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-            if (long.TryParse(myUserId, out var parsed))
-            {
-                ownerUid = parsed;
-            }
-        }
+        if (ownerUid <= 0 || kind <= 0 || trackIndex < 0 || expectedRevision <= 0) return false;
+        int generation = Volatile.Read(ref _authGeneration);
 
         try
         {
             InvalidatePlaylistCache(ownerUid, kind);
             var pl = await GetPlaylistWithTracksAsync(ownerUid, kind, cancellationToken).ConfigureAwait(false);
-            int rev = pl?.Revision ?? 1;
+            if (generation != Volatile.Read(ref _authGeneration) || pl == null ||
+                !LibraryRules.MatchesPosition(expectedRevision, pl.Revision, trackIndex,
+                    expectedTrackId, pl.Tracks.Select(t => t.Id).ToArray())) return false;
 
             var diffJson = JsonSerializer.Serialize(new[]
             {
                 new { op = "delete", from = trackIndex, to = trackIndex + 1 }
             });
-            var content = new FormUrlEncodedContent(new[]
+            using var content = new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("diff", diffJson),
-                new KeyValuePair<string, string>("revision", rev.ToString())
+                new KeyValuePair<string, string>("revision", expectedRevision.ToString())
             });
 
+            if (generation != Volatile.Read(ref _authGeneration)) return false;
             using var response = await SendRequestAsync(
                 HttpMethod.Post,
                 $"users/{ownerUid}/playlists/{kind}/change-relative",
                 content,
                 cancellationToken).ConfigureAwait(false);
 
-            if (response != null && response.IsSuccessStatusCode)
-            {
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                if (apiResult?.Result != null && pl != null)
-                {
-                    pl.Revision = apiResult.Result.Revision;
-                }
-                InvalidatePlaylistCache(ownerUid, kind);
-                return true;
-            }
-            return false;
+            if (response?.IsSuccessStatusCode != true) return false;
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
+            return generation == Volatile.Read(ref _authGeneration) && apiResult?.Result?.Revision > expectedRevision;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[RemoveTrackFromPlaylistAsync error] {ex.Message}");
             return false;
+        }
+        finally
+        {
+            InvalidatePlaylistCache(ownerUid, kind);
         }
     }
 
@@ -1024,6 +1020,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         IEnumerable<(string TrackId, string? AlbumId)> tracks,
         CancellationToken cancellationToken = default)
     {
+        int generation = Volatile.Read(ref _authGeneration);
         if (ownerUid <= 0)
         {
             var myUserId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
@@ -1035,12 +1032,12 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
         var trackList = tracks.ToList();
         if (trackList.Count == 0) return true;
+        if (generation != Volatile.Read(ref _authGeneration)) return false;
 
         InvalidatePlaylistCache(ownerUid, kind);
         var pl = await GetPlaylistWithTracksAsync(ownerUid, kind, cancellationToken).ConfigureAwait(false);
-        int currentRevision = pl?.Revision ?? 1;
-
-        bool allSuccess = true;
+        if (pl == null || pl.Revision <= 0) return false;
+        int currentRevision = pl.Revision;
         int insertOffset = 0;
         foreach (var chunk in trackList.Chunk(50))
         {
@@ -1054,51 +1051,39 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 {
                     new { op = "insert", at = insertOffset, tracks = trackItems }
                 });
-                insertOffset += chunk.Length;
-
-                var content = new FormUrlEncodedContent(new[]
+                using var content = new FormUrlEncodedContent(new[]
                 {
                     new KeyValuePair<string, string>("diff", diffJson),
                     new KeyValuePair<string, string>("revision", currentRevision.ToString())
                 });
 
+                if (generation != Volatile.Read(ref _authGeneration)) return false;
                 using var response = await SendRequestAsync(
                     HttpMethod.Post,
                     $"users/{ownerUid}/playlists/{kind}/change-relative",
                     content,
                     cancellationToken).ConfigureAwait(false);
 
-                if (response != null && response.IsSuccessStatusCode)
-                {
-                    var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                    if (apiResult?.Result != null)
-                    {
-                        currentRevision = apiResult.Result.Revision > 0 ? apiResult.Result.Revision : currentRevision + 1;
-                        if (pl != null) pl.Revision = currentRevision;
-                    }
-                    else
-                    {
-                        currentRevision++;
-                    }
-
-                    InvalidatePlaylistCache(ownerUid, kind);
-                }
-                else
-                {
-                    string? errBody = response != null ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false) : null;
-                    System.Diagnostics.Debug.WriteLine($"[AddTracksToPlaylistAsync failed] Status: {response?.StatusCode}, Body: {errBody}");
-                    allSuccess = false;
-                }
+                if (response?.IsSuccessStatusCode != true) return false;
+                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
+                if (apiResult?.Result == null || apiResult.Result.Revision <= currentRevision)
+                    return false;
+                currentRevision = apiResult.Result.Revision;
+                insertOffset += chunk.Length;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AddTracksToPlaylistAsync error] {ex.Message}");
-                allSuccess = false;
+                return false;
+            }
+            finally
+            {
+                InvalidatePlaylistCache(ownerUid, kind);
             }
         }
 
-        return allSuccess;
+        return generation == Volatile.Read(ref _authGeneration);
     }
 
     public async Task<bool> AddTrackToPlaylistAsync(
@@ -1112,7 +1097,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         {
             InvalidatePlaylistCache(ownerUid, kind);
             var pl = await GetPlaylistWithTracksAsync(ownerUid, kind, cancellationToken).ConfigureAwait(false);
-            int rev = pl?.Revision ?? 1;
+            if (pl == null || pl.Revision <= 0) return false;
+            int rev = pl.Revision;
 
             object[] trackItems = albumId != null
                 ? new object[] { new { id = trackId, albumId } }
@@ -1137,12 +1123,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
             if (response != null && response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                if (apiResult?.Result != null && pl != null)
-                {
-                    pl.Revision = apiResult.Result.Revision;
-                }
+                // The old rows must retain the revision they were fetched with.
                 InvalidatePlaylistCache(ownerUid, kind);
                 return true;
             }
@@ -2614,6 +2595,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
     public async Task<Playlist?> GetPlaylistWithTracksAsync(long ownerUid, int kind, CancellationToken cancellationToken = default)
     {
+        int generation = Volatile.Read(ref _authGeneration);
         if (ownerUid <= 0)
         {
             var myUserId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
@@ -2623,7 +2605,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             }
         }
 
-        if (ownerUid <= 0) return null;
+        if (generation != Volatile.Read(ref _authGeneration) || ownerUid <= 0) return null;
 
         string cacheKey = $"{ownerUid}:{kind}";
         if (_playlistWithTracksCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.CachedAt).TotalMinutes < 10)
@@ -2658,19 +2640,23 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
                 if (missingIds.Count > 0)
                 {
+                    if (generation != Volatile.Read(ref _authGeneration)) return null;
                     var resolved = await GetTracksAsync(missingIds, cancellationToken).ConfigureAwait(false);
                     var resolvedMap = resolved
-                        .GroupBy(r => r.Id, StringComparer.OrdinalIgnoreCase)
+                        .GroupBy(r => r.Id.Split(':')[0], StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                    var assigned = new HashSet<Track>(ReferenceEqualityComparer.Instance);
                     foreach (var item in playlist.Tracks)
                     {
-                        if (item.Track == null && resolvedMap.TryGetValue(item.Id, out var found))
+                        if (item.Track == null && !string.IsNullOrWhiteSpace(item.Id) &&
+                            resolvedMap.TryGetValue(item.Id.Split(':')[0], out var found))
                         {
-                            item.Track = found;
+                            item.Track = assigned.Add(found) ? found : found.CopyForPlaylist();
                         }
                     }
                 }
 
+                if (generation != Volatile.Read(ref _authGeneration)) return null;
                 TrimCacheIfNeeded(_playlistWithTracksCache, MaxPlaylistCacheEntries);
                 _playlistWithTracksCache[cacheKey] = (playlist, DateTime.UtcNow);
             }

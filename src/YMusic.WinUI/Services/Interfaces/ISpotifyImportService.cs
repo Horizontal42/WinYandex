@@ -28,6 +28,7 @@ public sealed record ImportResult(
     Playlist? CreatedPlaylist,
     int TotalTracks,
     int FoundTracks,
+    int? ConfirmedTracks,
     IReadOnlyList<string> UnmatchedTrackNames);
 
 public interface ISpotifyImportService
@@ -39,6 +40,7 @@ public interface ISpotifyImportService
         SpotifyPlaylistData spotifyData,
         string? targetPlaylistTitle = null,
         IProgress<ImportProgressReport>? progress = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool isPublic = false);
 }
 
