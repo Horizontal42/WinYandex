@@ -22,24 +22,28 @@ public sealed class CollectionToolbar : Panel
 
     private Size LayoutItems(double width, bool arrange)
     {
+        bool finiteWidth = !double.IsInfinity(width) && !double.IsNaN(width);
         double x = 0, y = 0, rowHeight = 0, used = 0;
         for (int i = 0; i < Children.Count; i++)
         {
             var child = Children[i];
             if (child.Visibility == Visibility.Collapsed) continue;
 
-            if (!arrange) child.Measure(new Size(width, double.PositiveInfinity));
+            if (!arrange) child.Measure(new Size(finiteWidth ? width : double.PositiveInfinity, double.PositiveInfinity));
             bool filters = i == Children.Count - 1;
-            double itemWidth = Math.Min(width, child.DesiredSize.Width);
+            double itemWidth = finiteWidth ? Math.Min(width, child.DesiredSize.Width) : child.DesiredSize.Width;
             double gap = x == 0 ? 0 : filters ? FilterGap : Gap;
-            if (filters && child is FrameworkElement group)
+            if (filters && child is FrameworkElement group && !double.IsInfinity(group.MaxWidth) && !double.IsNaN(group.MaxWidth))
             {
                 // Keep the search width stable while typing or changing the sort label.
-                itemWidth = Math.Min(width, group.MaxWidth);
-                double remaining = width - x - gap;
-                if (remaining >= group.MaxWidth - 24) itemWidth = Math.Min(itemWidth, remaining);
+                itemWidth = finiteWidth ? Math.Min(width, group.MaxWidth) : group.MaxWidth;
+                if (finiteWidth)
+                {
+                    double remaining = width - x - gap;
+                    if (remaining >= group.MaxWidth - 24) itemWidth = Math.Min(itemWidth, remaining);
+                }
             }
-            if (x > 0 && x + gap + itemWidth > width)
+            if (finiteWidth && x > 0 && x + gap + itemWidth > width)
             {
                 y += rowHeight + RowGap;
                 rowHeight = 0;
@@ -50,7 +54,7 @@ public sealed class CollectionToolbar : Panel
                 x += gap;
             }
 
-            if (arrange && filters && x > 0) x = width - itemWidth;
+            if (arrange && filters && finiteWidth && x > 0) x = width - itemWidth;
             if (arrange) child.Arrange(new Rect(x, y, itemWidth, child.DesiredSize.Height));
             x += itemWidth;
             used = Math.Max(used, x);

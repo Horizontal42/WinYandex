@@ -404,12 +404,17 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ExploreViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedPlaylistsTask = SafeAsync(_musicService.EnsureLikedPlaylistsLoadedAsync());
+            var playlistTask = _musicService.GetPlaylistWithTracksAsync(playlist.Uid, playlist.Kind);
+            await Task.WhenAll(likedTracksTask, likedPlaylistsTask, playlistTask).ConfigureAwait(false);
             if (detailGen != _detailLoadGeneration) return;
-            await _musicService.EnsureLikedPlaylistsLoadedAsync().ConfigureAwait(false);
-            if (detailGen != _detailLoadGeneration) return;
-            var fullPlaylist = await _musicService.GetPlaylistWithTracksAsync(playlist.Uid, playlist.Kind).ConfigureAwait(false);
-            if (detailGen != _detailLoadGeneration) return;
+            var fullPlaylist = await playlistTask;
             if (fullPlaylist != null)
             {
                 fullPlaylist.IsPinned = _pinnedItemsService.IsPlaylistPinned(fullPlaylist.Uid, fullPlaylist.Kind);
@@ -470,11 +475,15 @@ public sealed partial class ExploreViewModel : BaseViewModel
         }
     }
 
+    private int _openAlbumGeneration;
+
     [RelayCommand]
     public async Task OpenAlbumAsync(Album? album)
     {
         if (album == null) return;
         if (IsDetailOpen && ActiveAlbum != null && ActiveAlbum.Id == album.Id) return;
+
+        int gen = Interlocked.Increment(ref _openAlbumGeneration);
 
         App.GetService<INavigationService>().Record(new NavigationEntry("ExploreAlbum", album.Id, Title: album.Title));
         ActiveAlbum = album;
@@ -484,7 +493,10 @@ public sealed partial class ExploreViewModel : BaseViewModel
         DetailDescription = !string.IsNullOrWhiteSpace(album.Description) ? album.Description : (!string.IsNullOrWhiteSpace(album.Genre) ? $"Genre: {album.Genre}" : string.Empty);
         DetailCoverUrl = album.CoverUrl;
         DetailTypeBadge = Loc?.CurrentLanguage == "en" ? "ALBUM" : "АЛЬБОМ";
-        DetailMeta = album.FormattedYearAndTracks;
+        string initialDate = album.DisplayReleaseDateOrYear;
+        DetailMeta = !string.IsNullOrWhiteSpace(initialDate)
+            ? $"{initialDate} • {album.FormattedTrackCount}"
+            : album.FormattedTrackCount;
         IsDetailPinned = _pinnedItemsService.IsAlbumPinned(album.Id);
         album.IsPinned = IsDetailPinned;
         album.IsLiked = _musicService.IsAlbumLiked(album.Id);
@@ -504,9 +516,16 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            await _musicService.EnsureLikedAlbumsLoadedAsync().ConfigureAwait(false);
-            var fullAlbum = await _musicService.GetAlbumWithTracksAsync(album.Id).ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ExploreViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedAlbumsTask = SafeAsync(_musicService.EnsureLikedAlbumsLoadedAsync());
+            var albumTask = _musicService.GetAlbumWithTracksAsync(album.Id);
+            await Task.WhenAll(likedTracksTask, likedAlbumsTask, albumTask).ConfigureAwait(false);
+            var fullAlbum = await albumTask;
             if (fullAlbum != null)
             {
                 fullAlbum.IsPinned = _pinnedItemsService.IsAlbumPinned(fullAlbum.Id);
@@ -516,7 +535,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
             RunOnUi(() =>
             {
-                if (ActiveAlbum?.Id != album.Id) return;
+                if (gen != _openAlbumGeneration || ActiveAlbum?.Id != album.Id) return;
 
                 if (fullAlbum != null)
                 {
@@ -533,8 +552,11 @@ public sealed partial class ExploreViewModel : BaseViewModel
                 }
 
                 var totalSpan = TimeSpan.FromMilliseconds(totalMs);
-                string yearStr = album.Year.HasValue ? $"{album.Year.Value} • " : string.Empty;
-                DetailMeta = $"{yearStr}{PluralizationHelper.FormatTrackCount(_allDetailTracks.Count)} • {PluralizationHelper.FormatDuration(totalSpan)}";
+                var targetAlbum = fullAlbum ?? album;
+                string releaseDateStr = !string.IsNullOrWhiteSpace(targetAlbum.DisplayReleaseDateOrYear)
+                    ? $"{targetAlbum.DisplayReleaseDateOrYear} • "
+                    : string.Empty;
+                DetailMeta = $"{releaseDateStr}{PluralizationHelper.FormatTrackCount(_allDetailTracks.Count)} • {PluralizationHelper.FormatDuration(totalSpan)}";
 
                 DetailSearchFilter = string.Empty;
                 ApplyDetailFilter();

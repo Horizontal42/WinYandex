@@ -155,9 +155,9 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 {
                     parts.Add(SelectedAlbum.FormattedReleaseDate);
                 }
-                else if (SelectedAlbum.Year.HasValue)
+                else if (!string.IsNullOrWhiteSpace(SelectedAlbum.DisplayReleaseDateOrYear))
                 {
-                    parts.Add(SelectedAlbum.Year.Value.ToString());
+                    parts.Add(SelectedAlbum.DisplayReleaseDateOrYear);
                 }
 
                 if (!string.IsNullOrWhiteSpace(SelectedAlbum.Genre))
@@ -833,8 +833,11 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         int index = _allSelectedTracks.IndexOf(track);
         if (index < 0) return;
 
+        await _removeTrackLock.WaitAsync();
         try
         {
+            index = _allSelectedTracks.IndexOf(track);
+            if (index < 0) return;
             bool ok = await _musicService.RemoveTrackFromPlaylistAsync(SelectedPlaylist.Uid, SelectedPlaylist.Kind, index);
             if (ok)
             {
@@ -853,12 +856,18 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         {
             ShowToast(ex.Message);
         }
+        finally
+        {
+            _removeTrackLock.Release();
+        }
     }
+
+    private readonly SemaphoreSlim _removeTrackLock = new(1, 1);
 
     private void UpdateFormattedTrackCountAndDuration()
     {
-        FormattedTrackCount = PluralizationHelper.FormatTrackCount(SelectedPlaylistTracks.Count);
-        long totalMs = SelectedPlaylistTracks.Sum(t => t.DurationMs);
+        FormattedTrackCount = PluralizationHelper.FormatTrackCount(_allSelectedTracks.Count);
+        long totalMs = _allSelectedTracks.Sum(t => t.DurationMs);
         var totalSpan = TimeSpan.FromMilliseconds(totalMs);
         FormattedDuration = totalMs > 0 ? PluralizationHelper.FormatDuration(totalSpan) : string.Empty;
         OnPropertyChanged(nameof(HasFormattedDuration));
@@ -998,9 +1007,6 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            await _musicService.EnsureLikedPlaylistsLoadedAsync().ConfigureAwait(false);
-
             long effectiveUid = playlist.Uid > 0 ? playlist.Uid : (playlist.Owner?.Uid ?? 0);
             if (effectiveUid <= 0)
             {
@@ -1015,7 +1021,16 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 playlist.Uid = effectiveUid;
             }
 
-            var fullPlaylist = await _musicService.GetPlaylistWithTracksAsync(effectiveUid, playlist.Kind).ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[PlaylistsViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedPlaylistsTask = SafeAsync(_musicService.EnsureLikedPlaylistsLoadedAsync());
+            var playlistTask = _musicService.GetPlaylistWithTracksAsync(effectiveUid, playlist.Kind);
+            await Task.WhenAll(likedTracksTask, likedPlaylistsTask, playlistTask).ConfigureAwait(false);
+            var fullPlaylist = await playlistTask;
             if (fullPlaylist != null)
             {
                 if (fullPlaylist.Uid <= 0 && effectiveUid > 0)
@@ -1166,9 +1181,16 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            await _musicService.EnsureLikedAlbumsLoadedAsync().ConfigureAwait(false);
-            var fullAlbum = await _musicService.GetAlbumWithTracksAsync(album.Id).ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[PlaylistsViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedAlbumsTask = SafeAsync(_musicService.EnsureLikedAlbumsLoadedAsync());
+            var albumTask = _musicService.GetAlbumWithTracksAsync(album.Id);
+            await Task.WhenAll(likedTracksTask, likedAlbumsTask, albumTask).ConfigureAwait(false);
+            var fullAlbum = await albumTask;
             if (fullAlbum == null || fullAlbum.IsNotFound || string.IsNullOrWhiteSpace(fullAlbum.Title))
             {
                 fullAlbum = await _musicService.GetAlbumAsync(album.Id).ConfigureAwait(false);
@@ -1565,7 +1587,10 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         }
 
         _audioPlayer.CurrentPlaybackMode = SelectedAlbum != null ? PlaybackMode.Album : PlaybackMode.Playlist;
-        await _audioPlayer.PlayQueueAsync(SelectedPlaylistTracks, SelectedPlaylistTracks.IndexOf(track));
+        var queue = SelectedPlaylistTracks.ToList();
+        int idx = queue.FindIndex(t => Track.IsSameTrackId(t.Id, track.Id));
+        if (idx < 0) return;
+        await _audioPlayer.PlayQueueAsync(queue, idx);
     }
 
     [RelayCommand]

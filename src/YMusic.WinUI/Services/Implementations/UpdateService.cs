@@ -460,6 +460,8 @@ public sealed class UpdateService : IUpdateService
             }
 
             isSha256Verified = true;
+            _lastVerifiedFilePath = filePath;
+            _lastVerifiedSha256 = cleanExpected;
             Debug.WriteLine($"[UpdateService] SHA-256 integrity verified successfully: {actualSha256}");
         }
 
@@ -478,6 +480,9 @@ public sealed class UpdateService : IUpdateService
         }
     }
 
+    private static string? _lastVerifiedFilePath;
+    private static string? _lastVerifiedSha256;
+
     public void InstallAndRestart(string installerFilePath)
     {
         if (!File.Exists(installerFilePath))
@@ -489,6 +494,23 @@ public sealed class UpdateService : IUpdateService
         {
             if (installerFilePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             {
+                // Require verified SHA-256 hash matching the exact installer path right before launch
+                if (string.IsNullOrWhiteSpace(_lastVerifiedSha256) ||
+                    !string.Equals(Path.GetFullPath(installerFilePath), Path.GetFullPath(_lastVerifiedFilePath ?? string.Empty), StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new System.Security.SecurityException("Installer SHA-256 verification missing or path mismatch.");
+                }
+
+                using (var fs = new FileStream(installerFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    string actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+                    if (!string.Equals(actual, _lastVerifiedSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        TryDeleteFile(installerFilePath);
+                        throw new System.Security.SecurityException("Installer SHA-256 changed before execution.");
+                    }
+                }
+
                 // Final safety check before executing external installer
                 var sig = VerifyAuthenticodeSignature(installerFilePath);
                 if (sig.IsSigned && !sig.IsValid)

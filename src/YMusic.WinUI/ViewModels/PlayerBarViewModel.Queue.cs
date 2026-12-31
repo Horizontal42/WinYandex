@@ -71,38 +71,49 @@ public sealed partial class PlayerBarViewModel
 
     private async void RefreshQueue()
     {
-        int revision = ++_queueRevision;
-        _refreshPending = true;
-        NotifyQueueSize();
-        if (!IsQueueTab || !IsNowPlayingDrawerOpen)
+        try
         {
-            _entries = Array.Empty<QueueEntry>();
-            if (QueueRows.Count != 0) QueueRows.Clear();
-            return;
+            int revision = ++_queueRevision;
+            if (!IsQueueTab || !IsNowPlayingDrawerOpen)
+            {
+                _refreshPending = false;
+                _entries = Array.Empty<QueueEntry>();
+                if (QueueRows.Count != 0) QueueRows.Clear();
+                NotifyQueueSize();
+                return;
+            }
+            _refreshPending = true;
+            NotifyQueueSize();
+            bool history = IsHistory;
+            string label = Loc?["Queue_Remove"] ?? string.Empty;
+            var snapshot = await Task.Run(() =>
+            {
+                var entries = history
+                    ? _audioPlayer.PlayHistory.Select(t => new QueueEntry(-1, t)).ToArray()
+                    : _audioPlayer.UpcomingQueue;
+                return (entries, rows: entries.Select(e => new QueueRow(e, !history, label)).ToArray());
+            });
+            if (revision != _queueRevision) return;
+            string? currentId = _audioPlayer.CurrentTrack?.Id;
+            bool playing = _audioPlayer.IsPlaying;
+            foreach (var e in snapshot.entries)
+            {
+                e.Track.RefreshCachedStatus();
+                bool isCurr = Track.IsSameTrackId(e.Track.Id, currentId);
+                e.Track.IsCurrent = isCurr;
+                e.Track.IsPlaying = isCurr && playing;
+            }
+            _refreshPending = false;
+            _entries = snapshot.entries;
+            QueueRows.ReplaceAll(snapshot.rows);
+            NotifyQueueSize();
         }
-        bool history = IsHistory;
-        string label = Loc?["Queue_Remove"] ?? string.Empty;
-        var snapshot = await Task.Run(() =>
+        catch (Exception ex)
         {
-            var entries = history
-                ? _audioPlayer.PlayHistory.Select(t => new QueueEntry(-1, t)).ToArray()
-                : _audioPlayer.UpcomingQueue;
-            return (entries, rows: entries.Select(e => new QueueRow(e, !history, label)).ToArray());
-        });
-        if (revision != _queueRevision) return;
-        string? currentId = _audioPlayer.CurrentTrack?.Id;
-        bool playing = _audioPlayer.IsPlaying;
-        foreach (var e in snapshot.entries)
-        {
-            e.Track.RefreshCachedStatus();
-            bool isCurr = Track.IsSameTrackId(e.Track.Id, currentId);
-            e.Track.IsCurrent = isCurr;
-            e.Track.IsPlaying = isCurr && playing;
+            _refreshPending = false;
+            NotifyQueueSize();
+            System.Diagnostics.Debug.WriteLine($"[PlayerBarViewModel] RefreshQueue error: {ex.Message}");
         }
-        _refreshPending = false;
-        _entries = snapshot.entries;
-        QueueRows.ReplaceAll(snapshot.rows);
-        NotifyQueueSize();
     }
 
     public Task PlayRowAsync(QueueRow row) => _audioPlayer.PlayQueueEntryAsync(row.Entry);
@@ -181,9 +192,25 @@ public sealed partial class PlayerBarViewModel
         if (disposing)
         {
             ++_queueRevision;
+            var oldCts = Interlocked.Exchange(ref _lyricsCts, null);
+            if (oldCts != null)
+            {
+                try { oldCts.Cancel(); } catch { }
+                oldCts.Dispose();
+            }
             _sleep.Changed -= OnSleepChanged;
             _audioPlayer.QueueChanged -= OnQueueChanged;
             _audioPlayer.PlayHistoryChanged -= OnHistoryChanged;
+            _audioPlayer.CurrentTrackChanged -= OnCurrentTrackChanged;
+            _audioPlayer.CurrentQualityChanged -= OnCurrentQualityChanged;
+            _audioPlayer.IsPlayingChanged -= OnIsPlayingChanged;
+            _audioPlayer.PositionChanged -= OnPositionChanged;
+            _audioPlayer.DurationChanged -= OnDurationChanged;
+            _audioPlayer.VolumeChanged -= OnVolumeChanged;
+            _audioPlayer.MuteChanged -= OnMuteChanged;
+            _audioPlayer.RepeatModeChanged -= OnRepeatModeChanged;
+            _audioPlayer.IsShuffleChanged -= OnIsShuffleChanged;
+            _equalizer.EqualizerChanged -= OnEqualizerChanged;
         }
         base.Dispose(disposing);
     }

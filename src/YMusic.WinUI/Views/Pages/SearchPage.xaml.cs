@@ -19,10 +19,12 @@ public sealed partial class SearchPage : Page
     {
         ViewModel = App.GetService<SearchViewModel>();
         InitializeComponent();
+        Unloaded += (_, _) => Bindings.StopTracking();
     }
 
     private void Page_Loaded(object sender, RoutedEventArgs e)
     {
+        Bindings.Update();
         var focused = XamlRoot != null ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) : null;
         if (focused is AutoSuggestBox) return;
 

@@ -26,11 +26,13 @@ public sealed class SleepTimerService : ISleepTimerService
         player.CurrentTrackChanged += OnTrackChanged;
     }
 
-    public void Set(SleepMode mode)
+    public void Set(SleepMode mode) => SetCore(mode, restoreGain: true);
+
+    private void SetCore(SleepMode mode, bool restoreGain)
     {
         if (_disposed) return;
         _timer.Stop();
-        if (Mode != SleepMode.Off) _player.SetSleepGain(1);
+        if (restoreGain && Mode != SleepMode.Off) _player.SetSleepGain(1);
         _target = mode == SleepMode.TrackEnd ? _player.CurrentTrack : null;
         if (mode == SleepMode.TrackEnd && _target == null) mode = SleepMode.Off;
         Mode = mode;
@@ -70,7 +72,7 @@ public sealed class SleepTimerService : ISleepTimerService
         if (seconds <= 0)
         {
             try { _player.Pause(); }
-            finally { Set(SleepMode.Off); }
+            finally { SetCore(SleepMode.Off, restoreGain: false); }
             return;
         }
         var remaining = TimeSpan.FromSeconds(Math.Ceiling(seconds));

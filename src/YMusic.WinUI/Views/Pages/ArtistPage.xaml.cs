@@ -18,6 +18,8 @@ public sealed partial class ArtistPage : Page
     {
         ViewModel = App.GetService<ArtistViewModel>();
         InitializeComponent();
+        Loaded += (_, _) => Bindings.Update();
+        Unloaded += (_, _) => Bindings.StopTracking();
     }
 
     public void ResetScroll()
@@ -28,6 +30,18 @@ public sealed partial class ArtistPage : Page
     private void BackButton_Click(object sender, RoutedEventArgs e)
     {
         ViewModel.GoBack();
+    }
+
+    private void OpenAllTracks_Click(object sender, RoutedEventArgs e)
+    {
+        AllTracksScrollViewer?.ChangeView(null, 0, null, true);
+        _ = ViewModel.OpenAllTracksViewAsync();
+    }
+
+    private void CloseAllTracks_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CloseAllTracksView();
+        MainScrollViewer?.ChangeView(null, 0, null, true);
     }
 
     private void FilterChip_Click(object sender, RoutedEventArgs e)

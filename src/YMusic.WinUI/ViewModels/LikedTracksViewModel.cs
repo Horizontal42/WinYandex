@@ -167,7 +167,11 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         if (string.IsNullOrWhiteSpace(userId))
         {
             var profile = await _musicService.GetAccountStatusAsync();
-            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+            if (token.IsCancellationRequested || generation != _loadGeneration)
+            {
+                cts.Dispose();
+                return;
+            }
             if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
             {
                 userId = profile.UserId;
@@ -267,7 +271,10 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
 
         _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
-        await _audioPlayer.PlayQueueAsync(FilteredTracks, FilteredTracks.IndexOf(track));
+        var queue = FilteredTracks.ToList();
+        int idx = queue.FindIndex(t => Track.IsSameTrackId(t.Id, track.Id));
+        if (idx < 0) return;
+        await _audioPlayer.PlayQueueAsync(queue, idx);
     }
 
     [RelayCommand]

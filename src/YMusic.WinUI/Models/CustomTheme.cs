@@ -70,24 +70,19 @@ public sealed class CustomTheme
         {
             if (_backgroundPathResolved) return _resolvedBackgroundImagePath;
             _backgroundPathResolved = true;
-            if (string.IsNullOrWhiteSpace(BackgroundImage))
+            if (string.IsNullOrWhiteSpace(BackgroundImage) || string.IsNullOrEmpty(DirectoryPath))
             {
                 _resolvedBackgroundImagePath = null;
                 return null;
             }
-            if (Path.IsPathRooted(BackgroundImage) && File.Exists(BackgroundImage))
+            string rootDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(DirectoryPath)) + Path.DirectorySeparatorChar;
+            string candidate = Path.IsPathRooted(BackgroundImage)
+                ? Path.GetFullPath(BackgroundImage)
+                : Path.GetFullPath(Path.Combine(DirectoryPath, BackgroundImage));
+            if (candidate.StartsWith(rootDir, StringComparison.OrdinalIgnoreCase) && File.Exists(candidate))
             {
-                _resolvedBackgroundImagePath = BackgroundImage;
+                _resolvedBackgroundImagePath = candidate;
                 return _resolvedBackgroundImagePath;
-            }
-            if (!string.IsNullOrEmpty(DirectoryPath))
-            {
-                string combined = Path.Combine(DirectoryPath, BackgroundImage);
-                if (File.Exists(combined))
-                {
-                    _resolvedBackgroundImagePath = combined;
-                    return _resolvedBackgroundImagePath;
-                }
             }
             _resolvedBackgroundImagePath = null;
             return null;

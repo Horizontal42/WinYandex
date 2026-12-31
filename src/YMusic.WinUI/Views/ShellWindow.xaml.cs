@@ -450,7 +450,31 @@ public sealed partial class ShellWindow : Window
 
     private void NavAutoSuggestBox_GotFocus(object sender, RoutedEventArgs e)
     {
-        UpdateNavAutoSuggestBoxSuggestions(sender as AutoSuggestBox);
+        if (sender is AutoSuggestBox box)
+        {
+            UpdateNavAutoSuggestBoxSuggestions(box);
+            if (!string.IsNullOrEmpty(box.Text))
+            {
+                DispatcherQueue?.TryEnqueue(() =>
+                {
+                    var textBox = FindVisualChild<TextBox>(box);
+                    textBox?.SelectAll();
+                });
+            }
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            var nested = FindVisualChild<T>(child);
+            if (nested != null) return nested;
+        }
+        return null;
     }
 
     private void NavAutoSuggestBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)

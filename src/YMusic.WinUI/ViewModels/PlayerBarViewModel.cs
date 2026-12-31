@@ -769,6 +769,12 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             IsCurrentTrackDisliked = track != null && _musicService.IsTrackDisliked(track.Id);
             if (track == null)
             {
+                var oldCts = Interlocked.Exchange(ref _lyricsCts, null);
+                if (oldCts != null)
+                {
+                    try { oldCts.Cancel(); } catch { }
+                    oldCts.Dispose();
+                }
                 CanUndoDislike = false;
                 _undoTrack = null;
                 IsNowPlayingDrawerOpen = false;
@@ -818,7 +824,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
             RunOnUi(() =>
             {
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || !Track.IsSameTrackId(CurrentTrack?.Id, track.Id)) return;
                 LyricsOffsetSeconds = offset;
 
                 if (lines.Count > 0)
@@ -871,7 +877,6 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             {
                 RunOnUi(() => IsLoadingLyrics = false);
             }
-            newCts.Dispose();
         }
     }
 
@@ -918,7 +923,15 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         {
             var line = Lyrics[i];
             if (line.IsSectionHeader) continue;
-            var nextTimestamp = (i + 1 < Lyrics.Count) ? Lyrics[i + 1].EffectiveTimestamp : TimeSpan.MaxValue;
+            var nextTimestamp = TimeSpan.MaxValue;
+            for (int j = i + 1; j < Lyrics.Count; j++)
+            {
+                if (!Lyrics[j].IsSectionHeader)
+                {
+                    nextTimestamp = Lyrics[j].EffectiveTimestamp;
+                    break;
+                }
+            }
 
             if (position >= line.EffectiveTimestamp && position < nextTimestamp)
             {
@@ -1213,6 +1226,14 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         OnPropertyChanged(nameof(DislikeMenuGlyph));
         OnPropertyChanged(nameof(LikeGlyph));
         OnPropertyChanged(nameof(LikeBrush));
+        OnPropertyChanged(nameof(LyricsOffsetFormattedText));
+        OnPropertyChanged(nameof(LyricsOffsetBadgeText));
+        OnPropertyChanged(nameof(LyricsSyncTitle));
+        OnPropertyChanged(nameof(LyricsSyncDescription));
+        OnPropertyChanged(nameof(LyricsSyncCurrentOffsetLabel));
+        OnPropertyChanged(nameof(LyricsSyncResetText));
+        OnPropertyChanged(nameof(LyricsSyncTooltip));
+        OnPropertyChanged(nameof(LyricsBadgeText));
         OnPropertyChanged(nameof(AddToPlaylistMenuText));
         OnPropertyChanged(nameof(ShareMenuText));
         OnPropertyChanged(nameof(DownloadFileMenuText));
@@ -1743,67 +1764,11 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     {
         if (CurrentTrack == null) return;
         var track = CurrentTrack;
-        var isEn = Loc?.CurrentLanguage == "en";
-
-        if (App.MainWindow?.Content?.XamlRoot == null) return;
-
         string qualityInfo = CurrentQuality != null && !string.IsNullOrWhiteSpace(CurrentQuality.DisplayText)
             ? CurrentQuality.DisplayText
             : GetPreferenceDisplayName(SelectedQualityPreference);
 
-        string albumInfo = track.Albums != null && track.Albums.Count > 0
-            ? $"{track.Albums[0].Title}{(track.Albums[0].Year.HasValue ? $" ({track.Albums[0].Year})" : "")}"
-            : "—";
-
-        var stack = new StackPanel { Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
-
-        void AddDetailRow(string label, string value)
-        {
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var lbl = new TextBlock
-            {
-                Text = label,
-                FontSize = 13,
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
-            };
-            var val = new TextBlock
-            {
-                Text = value,
-                FontSize = 13,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                TextWrapping = TextWrapping.Wrap
-            };
-            Grid.SetColumn(lbl, 0);
-            Grid.SetColumn(val, 1);
-            row.Children.Add(lbl);
-            row.Children.Add(val);
-            stack.Children.Add(row);
-        }
-
-        AddDetailRow(GetLocString("TrackDetails_TrackTitle", isEn ? "Title:" : "Название:"), track.FullTitle);
-        AddDetailRow(GetLocString("TrackDetails_Artist", isEn ? "Artist:" : "Исполнитель:"), track.ArtistNames);
-        AddDetailRow(GetLocString("TrackDetails_Album", isEn ? "Album:" : "Альбом:"), albumInfo);
-        AddDetailRow(GetLocString("TrackDetails_Duration", isEn ? "Duration:" : "Длительность:"), track.FormattedDuration);
-        AddDetailRow(GetLocString("TrackDetails_Quality", isEn ? "Audio Stream:" : "Качество аудио:"), qualityInfo);
-        AddDetailRow(GetLocString("TrackDetails_TrackId", isEn ? "Track ID:" : "ID трека:"), track.Id);
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = App.MainWindow.Content.XamlRoot,
-            Title = GetLocString("TrackDetails_Title", isEn ? "Track Details" : "Информация о треке"),
-            Content = stack,
-            CloseButtonText = GetLocString("TrackDetails_Close", isEn ? "Close" : "Закрыть"),
-            DefaultButton = ContentDialogButton.Close
-        };
-
-        try
-        {
-            await dialog.ShowAsync();
-        }
-        catch { }
+        await YMusic.WinUI.Helpers.TrackMenuHelper.ShowTrackDetailsDialogAsync(track, qualityInfo);
     }
 
     private int _toastVersion;

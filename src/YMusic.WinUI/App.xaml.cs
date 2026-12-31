@@ -55,18 +55,21 @@ public partial class App : Application
         try { Services?.GetService<ISleepTimerService>()?.Dispose(); } catch { }
         try { Services?.GetService<ISettingsService>()?.Flush(); } catch { }
         try { Services?.GetService<IAudioPlayerService>()?.SaveCurrentState(); } catch { }
+        try { (Services?.GetService<ICustomThemeService>() as IDisposable)?.Dispose(); } catch { }
+        try { (Services?.GetService<ILyricsOffsetService>() as IDisposable)?.Dispose(); } catch { }
+        try { (Services?.GetService<IPinnedItemsService>() as IDisposable)?.Dispose(); } catch { }
 
         if (MainDispatcherQueue?.HasThreadAccess == true)
         {
             try { Services?.GetService<ITrayNotificationService>()?.Dispose(); } catch { }
             try { Services?.GetService<IGameOverlayService>()?.Dispose(); } catch { }
-            try { (Services?.GetService<ICustomThemeService>() as IDisposable)?.Dispose(); } catch { }
         }
 
         try
         {
             var cleanupTask = System.Threading.Tasks.Task.Run(() =>
             {
+                try { Services?.GetService<IPlaybackStatisticsService>()?.Dispose(); } catch { }
                 try { Services?.GetService<IDiscordRpcService>()?.Dispose(); } catch { }
                 try { Services?.GetService<IObsOverlayService>()?.Dispose(); } catch { }
                 try { Services?.GetService<IAudioPlayerService>()?.Dispose(); } catch { }
@@ -74,6 +77,7 @@ public partial class App : Application
                 try { (Services?.GetService<IEqualizerService>() as IDisposable)?.Dispose(); } catch { }
                 try { (Services?.GetService<IFckCensorService>() as IDisposable)?.Dispose(); } catch { }
                 try { (Services?.GetService<ISloplessService>() as IDisposable)?.Dispose(); } catch { }
+                try { (Services?.GetService<ISettingsService>() as IDisposable)?.Dispose(); } catch { }
             });
             System.Threading.Tasks.Task.WhenAny(cleanupTask, System.Threading.Tasks.Task.Delay(500)).GetAwaiter().GetResult();
         }
@@ -110,7 +114,10 @@ public partial class App : Application
                 System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "app_debug.log"), msg);
             }
             catch { }
-            e.Handled = true;
+            if (e.Exception is not OutOfMemoryException and not StackOverflowException)
+            {
+                e.Handled = true;
+            }
         };
     }
 
@@ -137,6 +144,7 @@ public partial class App : Application
         services.AddSingleton<ITrayNotificationService, TrayNotificationService>();
         services.AddSingleton<IDiscordRpcService, DiscordRpcService>();
         services.AddSingleton<IObsOverlayService, ObsOverlayService>();
+        services.AddSingleton<IPlaybackStatisticsService, PlaybackStatisticsService>();
         services.AddSingleton<IUpdateService, UpdateService>();
         services.AddSingleton<ISpotifyImportService, SpotifyImportService>();
         services.AddSingleton<IGameOverlayService, GameOverlayService>();

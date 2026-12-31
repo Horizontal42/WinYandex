@@ -345,6 +345,131 @@
                             </StackPanel>
                         </Button>
                     </Grid>
+
+                    <!-- Listening Statistics -->
+                    <Border Margin="0,14,0,0"
+                            Padding="18,16"
+                            CornerRadius="10"
+                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE9D2;" FontSize="15" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    <TextBlock Text="{x:Bind ViewModel.ListeningStatsTitle, Mode=OneWay}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold" />
+                                </StackPanel>
+                                <Button Command="{x:Bind ViewModel.ClearStatsCommand}"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Padding="8,4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        CornerRadius="6"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.StatsResetTooltip, Mode=OneWay}"
+                                        helpers:CursorHelper.UseHandCursor="True">
+                                    <FontIcon Glyph="&#xE74D;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Button>
+                            </Grid>
+
+                            <!-- 3 KPI Cards -->
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Today -->
+                                <Border Grid.Column="0"
+                                        Padding="12,10"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTodayLabel, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTodayValue, Mode=OneWay}"
+                                                   FontSize="15"
+                                                   FontWeight="Bold" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTodayDuration, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 7 Days -->
+                                <Border Grid.Column="1"
+                                        Padding="12,10"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{x:Bind ViewModel.StatsWeekLabel, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsWeekValue, Mode=OneWay}"
+                                                   FontSize="15"
+                                                   FontWeight="Bold" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsWeekDuration, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- All Time -->
+                                <Border Grid.Column="2"
+                                        Padding="12,10"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTotalLabel, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTotalValue, Mode=OneWay}"
+                                                   FontSize="15"
+                                                   FontWeight="Bold" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTotalDuration, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Weekly Activity Bar Chart -->
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.DailyActivityBars, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"
+                                                    HorizontalAlignment="Center"
+                                                    Spacing="10"
+                                                    VerticalAlignment="Bottom"
+                                                    Height="85" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="interfaces:DailyListeningData">
+                                        <StackPanel Spacing="6"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Bottom"
+                                                    Width="42"
+                                                    ToolTipService.ToolTip="{x:Bind TooltipText}">
+                                            <Border Height="{x:Bind BarHeight}"
+                                                    Width="18"
+                                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    CornerRadius="4,4,0,0"
+                                                    VerticalAlignment="Bottom" />
+                                            <TextBlock Text="{x:Bind DayLabel}"
+                                                       FontSize="11"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
 
@@ -421,21 +546,43 @@
 
                     <!-- Volume Normalization Card -->
                     <Border Padding="18,16" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="4" Margin="0,0,16,0">
-                                <TextBlock Text="{x:Bind ViewModel.NormalizeVolumeTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" />
-                                <TextBlock Text="{x:Bind ViewModel.NormalizeVolumeDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        <StackPanel Spacing="12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4" Margin="0,0,16,0">
+                                    <TextBlock Text="{x:Bind ViewModel.NormalizeVolumeTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind ViewModel.NormalizeVolumeDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.IsNormalizeVolumeEnabled, Mode=TwoWay}"
+                                              OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
+                                              OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
+                                              VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Spacing="4"
+                                        Visibility="{x:Bind ViewModel.IsNormalizeVolumeEnabled, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid>
+                                    <TextBlock Text="{x:Bind ViewModel.LoudnessTargetTitle, Mode=OneWay}"
+                                               FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="{x:Bind ViewModel.LoudnessTargetLabel, Mode=OneWay}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               HorizontalAlignment="Right"
+                                               Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                </Grid>
+                                <Slider Minimum="-24"
+                                        Maximum="-6"
+                                        StepFrequency="1"
+                                        TickFrequency="2"
+                                        TickPlacement="BottomRight"
+                                        Value="{x:Bind ViewModel.LoudnessTargetLufs, Mode=TwoWay}" />
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          IsOn="{x:Bind ViewModel.IsNormalizeVolumeEnabled, Mode=TwoWay}"
-                                          OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
-                                          OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
-                                          VerticalAlignment="Center" />
-                        </Grid>
+                        </StackPanel>
                     </Border>
 
                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

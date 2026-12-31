@@ -72,7 +72,7 @@ public sealed class ObsOverlayService : IObsOverlayService
     {
         lock (_syncLock)
         {
-            if (IsRunning) return;
+            if (_disposed || IsRunning) return;
 
             try
             {
@@ -336,6 +336,17 @@ public sealed class ObsOverlayService : IObsOverlayService
 
         try
         {
+            string? host = request.Url?.Host;
+            if (!string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(host, "[::1]", StringComparison.OrdinalIgnoreCase))
+            {
+                response.StatusCode = 403;
+                response.Close();
+                return;
+            }
+
             // CORS headers restricted to localhost origins
             string? origin = request.Headers["Origin"];
             if (!string.IsNullOrWhiteSpace(origin) &&
@@ -428,6 +439,16 @@ public sealed class ObsOverlayService : IObsOverlayService
 
     private void HandleSseConnection(HttpListenerResponse response)
     {
+        lock (_sseLock)
+        {
+            if (!IsRunning || _sseClients.Count >= MaxSseClients)
+            {
+                response.StatusCode = 503;
+                try { response.Close(); } catch { }
+                return;
+            }
+        }
+
         response.ContentType = "text/event-stream";
         response.Headers.Add("Cache-Control", "no-cache");
         response.Headers.Add("Connection", "keep-alive");
@@ -1240,8 +1261,9 @@ public sealed class ObsOverlayService : IObsOverlayService
         }
 
         // Realtime EventSource (SSE) connection
+        let evtSource = null;
         function connectSse() {
-            const evtSource = new EventSource('/events');
+            evtSource = new EventSource('/events');
 
             evtSource.onmessage = (e) => {
                 try {

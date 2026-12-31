@@ -21,6 +21,7 @@ public sealed partial class MiniEqualizerControl : UserControl
     }
 
     private long _visibilityCallbackToken;
+    private bool _isInViewport = true;
 
     public MiniEqualizerControl()
     {
@@ -35,6 +36,8 @@ public sealed partial class MiniEqualizerControl : UserControl
         {
             _visibilityCallbackToken = RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateAnimationState());
         }
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
         UpdateAnimationState();
     }
 
@@ -45,12 +48,23 @@ public sealed partial class MiniEqualizerControl : UserControl
             UnregisterPropertyChangedCallback(VisibilityProperty, _visibilityCallbackToken);
             _visibilityCallbackToken = 0;
         }
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
         try
         {
             BarsStoryboard?.Stop();
         }
         catch
         {
+        }
+    }
+
+    private void OnEffectiveViewportChanged(FrameworkElement sender, EffectiveViewportChangedEventArgs args)
+    {
+        bool inViewport = !args.EffectiveViewport.IsEmpty && args.EffectiveViewport.Width > 0 && args.EffectiveViewport.Height > 0;
+        if (_isInViewport != inViewport)
+        {
+            _isInViewport = inViewport;
+            UpdateAnimationState();
         }
     }
 
@@ -66,7 +80,7 @@ public sealed partial class MiniEqualizerControl : UserControl
     {
         if (BarsStoryboard == null) return;
 
-        if (IsPlaying && IsLoaded && Visibility == Visibility.Visible)
+        if (IsPlaying && IsLoaded && Visibility == Visibility.Visible && _isInViewport)
         {
             try
             {

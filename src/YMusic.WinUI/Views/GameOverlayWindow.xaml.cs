@@ -22,6 +22,7 @@ public sealed partial class GameOverlayWindow : Window
     private SubclassProc? _subclassDelegate;
 
     private bool _isCardVisible;
+    private bool _isClosed;
     private Storyboard? _fadeStoryboard;
     private Storyboard? _pulseStoryboard;
     private string? _lastCoverUrl;
@@ -92,6 +93,7 @@ public sealed partial class GameOverlayWindow : Window
 
         Closed += (_, _) =>
         {
+            _isClosed = true;
             _hideTimer.Stop();
             _eqTimer.Stop();
             _fadeStoryboard?.Stop();
@@ -100,6 +102,7 @@ public sealed partial class GameOverlayWindow : Window
             {
                 RemoveWindowSubclass(_hWnd, _subclassDelegate, (UIntPtr)101);
             }
+            _hWnd = IntPtr.Zero;
         };
     }
 
@@ -107,8 +110,10 @@ public sealed partial class GameOverlayWindow : Window
 
     public void ShowOverlay(Track? track, string actionBadge, bool isLiked, bool isPlaying)
     {
+        if (_isClosed) return;
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (_isClosed || _hWnd == IntPtr.Zero) return;
             try
             {
                 bool isEn = App.Loc?.CurrentLanguage == "en";
@@ -189,8 +194,10 @@ public sealed partial class GameOverlayWindow : Window
 
     public void HideWindow()
     {
+        if (_isClosed) return;
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (_isClosed || _hWnd == IntPtr.Zero) return;
             try
             {
                 _hideTimer.Stop();
@@ -299,6 +306,7 @@ public sealed partial class GameOverlayWindow : Window
 
     private void PositionWindow()
     {
+        if (_isClosed || _hWnd == IntPtr.Zero) return;
         try
         {
             var displayArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);

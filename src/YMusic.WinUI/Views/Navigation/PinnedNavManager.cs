@@ -90,6 +90,12 @@ public sealed class PinnedNavManager : IDisposable
         App.Loc.LanguageChanged += Loc_LanguageChanged;
         _navView.PaneOpened += NavView_PaneOpened;
         _navView.PaneClosed += NavView_PaneClosed;
+        _navView.ActualThemeChanged += NavView_ActualThemeChanged;
+    }
+
+    private void NavView_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        _dispatcherQueue.TryEnqueue(RefreshPinnedMenuItems);
     }
 
     private void PinnedItemsService_PinStateChanged(object? sender, string? e)
@@ -917,11 +923,18 @@ public sealed class PinnedNavManager : IDisposable
 
     public void Dispose()
     {
-        _autoScrollTimer?.Stop();
+        ResetDragState();
+        if (_autoScrollTimer != null)
+        {
+            _autoScrollTimer.Stop();
+            _autoScrollTimer.Tick -= AutoScrollTimer_Tick;
+            _autoScrollTimer = null;
+        }
         _pinnedItemsService.PinStateChanged -= PinnedItemsService_PinStateChanged;
         App.Loc.LanguageChanged -= Loc_LanguageChanged;
         _navView.PaneOpened -= NavView_PaneOpened;
         _navView.PaneClosed -= NavView_PaneClosed;
+        _navView.ActualThemeChanged -= NavView_ActualThemeChanged;
         DetachPinnedHolderHandlers();
         _pinnedHolders.Clear();
         _coverCache.Clear();

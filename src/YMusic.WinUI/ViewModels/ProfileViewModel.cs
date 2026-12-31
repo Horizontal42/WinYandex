@@ -44,7 +44,30 @@ public sealed partial class ProfileViewModel : BaseViewModel
     private readonly IThemeService _themeService;
     private readonly ICustomThemeService _customThemeService;
     private readonly IFckCensorService _fckCensorService;
+    private readonly IPlaybackStatisticsService? _statsService;
     private readonly EventHandler<string> _fckReplacementChangedHandler;
+    private EventHandler? _statsUpdatedHandler;
+
+    public string ListeningStatsTitle => IsRussian ? "Статистика прослушивания" : "Listening Statistics";
+    public string StatsTodayLabel => IsRussian ? "Сегодня" : "Today";
+    public string StatsWeekLabel => IsRussian ? "За 7 дней" : "Last 7 Days";
+    public string StatsTotalLabel => IsRussian ? "За всё время" : "All Time";
+    public string StatsResetTooltip => IsRussian ? "Сбросить статистику" : "Reset statistics";
+
+    [ObservableProperty]
+    private string _statsTodayValue = "0 треков";
+    [ObservableProperty]
+    private string _statsTodayDuration = "0 мин";
+    [ObservableProperty]
+    private string _statsWeekValue = "0 треков";
+    [ObservableProperty]
+    private string _statsWeekDuration = "0 мин";
+    [ObservableProperty]
+    private string _statsTotalValue = "0 треков";
+    [ObservableProperty]
+    private string _statsTotalDuration = "0 мин";
+
+    public System.Collections.ObjectModel.ObservableCollection<DailyListeningData> DailyActivityBars { get; } = new();
 
     private readonly string _appDataDir;
     private readonly string _profileCachePath;
@@ -131,6 +154,14 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
     [ObservableProperty]
     private bool _isNormalizeVolumeEnabled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoudnessTargetLabel))]
+    [NotifyPropertyChangedFor(nameof(NormalizeVolumeDesc))]
+    private double _loudnessTargetLufs = -14.0;
+
+    public string LoudnessTargetTitle => IsRussian ? "Целевой уровень громкости" : "Target Loudness Level";
+    public string LoudnessTargetLabel => $"{LoudnessTargetLufs:0} LUFS";
 
     [ObservableProperty]
     private bool _isGaplessPreloadEnabled;
@@ -442,7 +473,9 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string StreamQualityDesc => IsRussian ? "Кодек и битрейт для потокового воспроизведения треков" : "Preferred audio codec and bitrate for streaming tracks";
 
     public string NormalizeVolumeTitle => IsRussian ? "Нормализация громкости (EBU R128)" : "Volume Normalization (EBU R128)";
-    public string NormalizeVolumeDesc => IsRussian ? "Выравнивает громкость всех треков до целевого уровня -14 LUFS с защитой от клиппинга (True Peak)" : "Aligns track loudness to standard -14 LUFS target with True Peak anti-clipping protection";
+    public string NormalizeVolumeDesc => IsRussian
+        ? $"Выравнивает громкость всех треков до {LoudnessTargetLufs:0} LUFS с защитой от клиппинга (True Peak)"
+        : $"Aligns track loudness to {LoudnessTargetLufs:0} LUFS target with True Peak anti-clipping protection";
 
     public string OutputDeviceTitle => App.Loc["Audio_OutputDeviceTitle"];
     public string RefreshDevicesText => App.Loc["Audio_RefreshDevicesText"];
@@ -792,7 +825,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
         catch { }
     }
 
-    public string SloplessTitle => "Slopless (фильтрация ИИ-музыки)";
+    public string SloplessTitle => Loc?.CurrentLanguage == "en" ? "Slopless (AI music filter)" : "Slopless (фильтрация ИИ-музыки)";
     public string SloplessDesc => IsRussian
         ? "Автоматически помечает сгенерированную нейросетями музыку и пропускает её в Моей волне и плейлистах"
         : "Automatically detects AI-generated music and filters/dislikes it in My Wave and playlists";
@@ -924,7 +957,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         IGameOverlayService gameOverlayService,
         IThemeService themeService,
         ICustomThemeService customThemeService,
-        IFckCensorService fckCensorService)
+        IFckCensorService fckCensorService,
+        IPlaybackStatisticsService? statsService = null)
     {
         _musicService = musicService;
         _credentialStorage = credentialStorage;
@@ -941,6 +975,13 @@ public sealed partial class ProfileViewModel : BaseViewModel
         _themeService = themeService;
         _customThemeService = customThemeService;
         _fckCensorService = fckCensorService;
+        _statsService = statsService;
+        if (_statsService != null)
+        {
+            _statsUpdatedHandler = (_, _) => RefreshStats();
+            _statsService.StatisticsUpdated += _statsUpdatedHandler;
+        }
+        RefreshStats();
         _fckReplacementChangedHandler = (_, _) => RefreshFckCensorStats();
         _fckCensorService.TrackReplacementChanged += _fckReplacementChangedHandler;
         RefreshFckCensorStats();
@@ -1032,6 +1073,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
             SelectedQualityIndex = QualityToIndex(_settingsService.PreferredQuality);
 
             IsNormalizeVolumeEnabled = _settingsService.NormalizeVolume;
+            LoudnessTargetLufs = _settingsService.LoudnessTargetLufs;
             IsGaplessPreloadEnabled = _settingsService.GaplessPreloadEnabled;
             IsDiscordRpcEnabled = _settingsService.DiscordRpcEnabled;
             DiscordRpcDetailsTemplate = _settingsService.DiscordRpcDetailsTemplate;
@@ -1149,6 +1191,10 @@ public sealed partial class ProfileViewModel : BaseViewModel
             else if (propName == nameof(ISettingsService.NormalizeVolume))
             {
                 IsNormalizeVolumeEnabled = _settingsService.NormalizeVolume;
+            }
+            else if (propName == nameof(ISettingsService.LoudnessTargetLufs))
+            {
+                LoudnessTargetLufs = _settingsService.LoudnessTargetLufs;
             }
             else if (propName == nameof(ISettingsService.GaplessPreloadEnabled))
             {
@@ -1381,6 +1427,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         if (_isInitializingSettings) return;
         _settingsService.NormalizeVolume = value;
+    }
+
+    partial void OnLoudnessTargetLufsChanged(double value)
+    {
+        if (_isInitializingSettings) return;
+        _settingsService.LoudnessTargetLufs = value;
     }
 
     partial void OnIsGaplessPreloadEnabledChanged(bool value)
@@ -1847,7 +1899,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 PinnedItemsCount = pinnedCount;
             });
 
-            SaveCachedProfile();
+            SaveCachedProfile(profile, likedCount, playlistsCount, pinnedCount);
         }
         catch (Exception ex)
         {
@@ -1893,18 +1945,18 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
     }
 
-    private void SaveCachedProfile()
+    private void SaveCachedProfile(UserProfile? user, int likedCount, int playlistsCount, int pinnedCount)
     {
         try
         {
-            if (User != null && IsLoggedIn)
+            if (user != null)
             {
                 var data = new ProfileCacheData
                 {
-                    User = User,
-                    LikedTracksCount = LikedTracksCount,
-                    PlaylistsCount = PlaylistsCount,
-                    PinnedItemsCount = PinnedItemsCount
+                    User = user,
+                    LikedTracksCount = likedCount,
+                    PlaylistsCount = playlistsCount,
+                    PinnedItemsCount = pinnedCount
                 };
                 string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
                 Directory.CreateDirectory(_appDataDir);
@@ -2290,6 +2342,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
     protected override void OnLanguageChanged()
     {
         base.OnLanguageChanged();
+        OnPropertyChanged(nameof(ListeningStatsTitle));
+        OnPropertyChanged(nameof(StatsTodayLabel));
+        OnPropertyChanged(nameof(StatsWeekLabel));
+        OnPropertyChanged(nameof(StatsTotalLabel));
+        OnPropertyChanged(nameof(StatsResetTooltip));
+        RefreshStats();
         OnPropertyChanged(nameof(OutputDeviceTitle));
         OnPropertyChanged(nameof(RefreshDevicesText));
         OnPropertyChanged(nameof(DefaultOutputText));
@@ -2315,6 +2373,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         OnPropertyChanged(nameof(StreamQualityDesc));
         OnPropertyChanged(nameof(NormalizeVolumeTitle));
         OnPropertyChanged(nameof(NormalizeVolumeDesc));
+        OnPropertyChanged(nameof(LoudnessTargetTitle));
+        OnPropertyChanged(nameof(LoudnessTargetLabel));
         OnPropertyChanged(nameof(GaplessTitle));
         OnPropertyChanged(nameof(GaplessDesc));
         OnPropertyChanged(nameof(EqualizerTitle));
@@ -3037,11 +3097,60 @@ public sealed partial class ProfileViewModel : BaseViewModel
         IsCommunityThemesExpanded = !IsCommunityThemesExpanded;
     }
 
+    public void RefreshStats()
+    {
+        if (_statsService == null) return;
+        RunOnUi(() =>
+        {
+            var s = _statsService.GetSummary();
+            StatsTodayValue = Helpers.PluralizationHelper.FormatTrackCount(s.TodayTracksPlayed);
+            StatsTodayDuration = FormatStatsDuration(s.TodayListeningSeconds);
+
+            StatsWeekValue = Helpers.PluralizationHelper.FormatTrackCount(s.WeekTracksPlayed);
+            StatsWeekDuration = FormatStatsDuration(s.WeekListeningSeconds);
+
+            StatsTotalValue = Helpers.PluralizationHelper.FormatTrackCount(s.TotalTracksPlayed);
+            StatsTotalDuration = FormatStatsDuration(s.TotalListeningSeconds);
+
+            var days = _statsService.GetLastDays(7);
+            DailyActivityBars.Clear();
+            foreach (var d in days)
+            {
+                DailyActivityBars.Add(d);
+            }
+        });
+    }
+
+    private string FormatStatsDuration(long seconds)
+    {
+        var ts = TimeSpan.FromSeconds(seconds);
+        if (ts.TotalHours >= 1)
+        {
+            return IsRussian
+                ? $"{Math.Floor(ts.TotalHours)}ч {ts.Minutes}мин"
+                : $"{Math.Floor(ts.TotalHours)}h {ts.Minutes}m";
+        }
+        return IsRussian ? $"{ts.Minutes} мин" : $"{ts.Minutes} min";
+    }
+
+    [RelayCommand]
+    public async Task ClearStatsAsync()
+    {
+        if (_statsService == null) return;
+        await _statsService.ClearStatisticsAsync().ConfigureAwait(false);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _settingsService.SettingChanged -= OnSettingChanged;
             _fckCensorService.TrackReplacementChanged -= _fckReplacementChangedHandler;
+            if (_statsService != null && _statsUpdatedHandler != null)
+            {
+                _statsService.StatisticsUpdated -= _statsUpdatedHandler;
+            }
+            _refreshLock.Dispose();
         }
         base.Dispose(disposing);
     }

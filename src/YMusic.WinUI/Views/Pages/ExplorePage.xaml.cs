@@ -54,6 +54,9 @@ public sealed partial class ExplorePage : Page
     private void ExplorePage_Unloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        _currentTransition?.Stop();
+        _currentTransition = null;
+        _isAnimating = false;
     }
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -212,6 +215,7 @@ public sealed partial class ExplorePage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             BrowseViewRoot.Visibility = Visibility.Collapsed;
             _isAnimating = false;
             _currentTransition = null;
@@ -240,6 +244,7 @@ public sealed partial class ExplorePage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             DetailHeroGrid.Opacity = 1.0;
             _currentTransition = null;
         };
@@ -287,6 +292,7 @@ public sealed partial class ExplorePage : Page
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             DetailViewRoot.Visibility = Visibility.Collapsed;
             _isAnimating = false;
             _currentTransition = null;
@@ -382,7 +388,7 @@ public sealed partial class ExplorePage : Page
 
     private void DirectPlayPlaylist_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.Tag is Playlist playlist)
+        if (sender is FrameworkElement element && element.Tag is Playlist playlist)
         {
             ViewModel.PlayPlaylistDirectCommand.Execute(playlist);
         }
@@ -390,7 +396,7 @@ public sealed partial class ExplorePage : Page
 
     private void DirectPlayAlbum_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.Tag is Album album)
+        if (sender is FrameworkElement element && element.Tag is Album album)
         {
             ViewModel.PlayAlbumDirectCommand.Execute(album);
         }
