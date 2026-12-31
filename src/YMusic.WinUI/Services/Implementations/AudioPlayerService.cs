@@ -338,7 +338,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                     _preloadTriggeredForTrackId = null;
                     await ReloadCurrentTrackQualityAsync().ConfigureAwait(false);
                 }
-                else if (prop == nameof(ISettingsService.NormalizeVolume))
+                else if (prop == nameof(ISettingsService.NormalizeVolume) || prop == nameof(ISettingsService.LoudnessTargetLufs))
                 {
                     UpdateCurrentTrackNormalizationGain();
                 }
@@ -2786,7 +2786,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
     private double CalculateNormalizationGain(Track? track) =>
         _settingsService.NormalizeVolume && track?.R128 is { } info
-            ? AudioGain.Normalize(info.I, info.Tp) : 1;
+            ? AudioGain.Normalize(info.I, info.Tp, _settingsService.LoudnessTargetLufs) : 1;
 
     private void UpdateCurrentTrackNormalizationGain()
     {
