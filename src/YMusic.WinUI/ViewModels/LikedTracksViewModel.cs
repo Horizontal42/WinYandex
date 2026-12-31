@@ -241,12 +241,15 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
     }
 
-    partial void OnSearchFilterChanged(string value) => ApplyFilter(debounce: true);
-    partial void OnSortIndexChanged(int value) => ApplyFilter();
+    public event EventHandler? FilterApplied;
 
-    private void ApplyFilter(bool debounce = false)
+    partial void OnSearchFilterChanged(string value) => ApplyFilter(debounce: true, scrollToTop: true);
+    partial void OnSortIndexChanged(int value) => ApplyFilter(scrollToTop: true);
+
+    private void ApplyFilter(bool debounce = false, bool scrollToTop = false)
     {
-        _ = _filter.ApplyAsync(_allTracks, FilteredTracks, SearchFilter, SortIndex, debounce);
+        Action? onApplied = scrollToTop ? () => FilterApplied?.Invoke(this, EventArgs.Empty) : null;
+        _ = _filter.ApplyAsync(_allTracks, FilteredTracks, SearchFilter, SortIndex, debounce, onApplied);
     }
 
     [RelayCommand]
