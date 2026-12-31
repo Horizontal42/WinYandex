@@ -229,6 +229,7 @@ public sealed partial class ShellWindow : Window
                 _navigation.ResetHistory();
                 ViewModel.IsAuthenticated = true;
                 ViewModel.CurrentUser = loginVm.CurrentUser;
+                searchVm?.SwitchAccount(loginVm.CurrentUser?.UserId);
                 UpdatePlayerBarVisibility();
                 _pinnedNavManager.RefreshPinnedMenuItems();
                 NavView.SelectedItem = NavItemExplore;
@@ -242,6 +243,7 @@ public sealed partial class ShellWindow : Window
                 _navigation.ResetHistory();
                 ViewModel.IsAuthenticated = false;
                 ViewModel.CurrentUser = null;
+                searchVm?.SwitchAccount(null);
                 App.GetService<ExploreViewModel>()?.Reset();
                 App.GetService<LikedTracksViewModel>()?.Reset();
                 App.GetService<PlaylistsViewModel>()?.Reset();
@@ -315,6 +317,7 @@ public sealed partial class ShellWindow : Window
 
             try
             {
+                searchVm?.FlushHistory();
                 App.ShutdownServices();
             }
             catch { }
@@ -361,6 +364,9 @@ public sealed partial class ShellWindow : Window
             ApplyFont(settingsService.AppFont);
 
             await ViewModel.InitializeAsync();
+            if (ViewModel.IsAuthenticated)
+                App.GetService<SearchViewModel>().SwitchAccount(ViewModel.CurrentUser?.UserId);
+
 
             if (ViewModel.IsAuthenticated)
             {
