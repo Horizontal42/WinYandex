@@ -3,6 +3,22 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.5] — 2027-01-01
+
+### Reliability & Data Safety
+* **Cache Ownership & Verified Migration**: uses a dedicated `WinYandex.Cache` subfolder for new custom cache paths, validates entries and reparse points before cleanup to preserve unrelated files, and copies + verifies cache files before committing a move and removing originals ([#19](https://github.com/pixiemays/WinYandex/pull/19)).
+* **Account Session Isolation & Dislike Reconciliation**: clears tokens and pending work on logout, scopes API requests and 401 handling to the active session, retries failed library reads, and reconciles server state if a dislike fails after unliking ([#20](https://github.com/pixiemays/WinYandex/pull/20)).
+* **Bounded Wave History & Playback Guards**: bounds retained Wave played history to 100 entries on replenishment, persists playhead checkpoints separately, starts shuffle at the first playable track, and unifies Slopless handling across normal playback and crossfade ([#17](https://github.com/pixiemays/WinYandex/pull/17)).
+* **Playlist Revision & Spotify Import Safety**: validates playlist revision and slot before track removal (including duplicates), defaults Spotify imports to private with a public opt-in, and counts confirmed playlist additions ([#18](https://github.com/pixiemays/WinYandex/pull/18)).
+* **Per-Account Search History & Request Sharing**: isolates search history per signed-in account with serialized exit flushes, shares artist brief requests between covers and upcoming releases, and caches presaves briefly ([#21](https://github.com/pixiemays/WinYandex/pull/21)).
+* **Updater Skip & Status Accuracy**: distinguishes failed/canceled update checks from up-to-date status, disables implicit Velopack startup apply so skipped releases stay skipped, and verifies the exact approved version before installing on exit ([#22](https://github.com/pixiemays/WinYandex/pull/22)).
+
+### Testing
+* **Offline Regression & Playback Suites**: added headless offline test suites (`tests/Regression`, `tests/Playback`) and expanded `tests/StreamFileInfo.Smoke` covering settings, LUFS bounds, account libraries, track filtering, Wave/shuffle transitions, and playlist integrity ([#16](https://github.com/pixiemays/WinYandex/pull/16), [#17](https://github.com/pixiemays/WinYandex/pull/17), [#18](https://github.com/pixiemays/WinYandex/pull/18)).
+
+Thanks to [@K3MOR1](https://github.com/K3MOR1) for all contributions in this release!
+
+---
 ## [1.1.4] — 2027-01-01
 
 ### New Features
