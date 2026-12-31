@@ -33,6 +33,8 @@ public static class Program
     {
         // Velopack MUST run first before WinUI / SingleInstance redirection so install/update/uninstall hooks execute cleanly.
         VelopackApp.Build()
+            // Only apply the specific release approved by UpdateService on exit or restart.
+            .SetAutoApplyOnStartup(false)
             .SetAppUserModelId("WinYandex")
             .OnFirstRun(_ => TryRunLegacyInnoCleanupInBackground())
             .Run();
