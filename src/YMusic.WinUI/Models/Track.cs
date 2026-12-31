@@ -8,6 +8,10 @@ namespace YMusic.WinUI.Models;
 
 public sealed partial class Track : ObservableObject
 {
+    // Called only on freshly deserialized tracks, before UI subscriptions exist.
+    // Each occurrence needs its own identity when the menu targets a playlist row.
+    internal Track CopyForPlaylist() => (Track)MemberwiseClone();
+
     [ObservableProperty]
     [property: JsonIgnore]
     [NotifyPropertyChangedFor(nameof(IsCurrentTrack))]
