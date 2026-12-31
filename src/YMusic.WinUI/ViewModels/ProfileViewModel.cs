@@ -879,7 +879,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string AudioCacheDesc => IsRussian ? "Сохранение треков на диске для мгновенного запуска (0 мс) без повторного скачивания" : "Save played tracks offline on disk for instant 0 ms replay without network re-downloading";
 
     public string CacheLocationTitle => IsRussian ? "Расположение кэша" : "Audio Cache Location";
-    public string CacheLocationDesc => IsRussian ? "Директория на диске для хранения кэшированных треков" : "Disk folder for storing cached audio tracks";
+    public string CacheLocationDesc => IsRussian ? "В выбранной папке будет создана подпапка WinYandex.Cache" : "Tracks are stored in a WinYandex.Cache subfolder of the selected folder";
     public string CurrentCachePath => _audioCacheService.CacheDirectory;
     public bool IsCustomCachePath => !string.IsNullOrEmpty(_settingsService.AudioCacheLocation);
     public string ChangeCacheFolderButtonText => IsRussian ? "Выбрать папку" : "Change Folder";
@@ -2042,12 +2042,14 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 OnPropertyChanged(nameof(IsCustomCachePath));
                 CalculateCacheSize();
                 ShowNotification(IsRussian
-                    ? $"Папка кэша изменена: {selectedPath}"
-                    : $"Cache folder changed: {selectedPath}");
+                    ? $"Папка кэша изменена: {CurrentCachePath}"
+                    : $"Cache folder changed: {CurrentCachePath}");
             }
         }
         catch (Exception ex)
         {
+            OnPropertyChanged(nameof(CurrentCachePath));
+            OnPropertyChanged(nameof(IsCustomCachePath));
             ShowNotification(IsRussian
                 ? $"Ошибка при выборе папки: {ex.Message}"
                 : $"Failed to change cache folder: {ex.Message}");
@@ -2104,6 +2106,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
+            OnPropertyChanged(nameof(CurrentCachePath));
+            OnPropertyChanged(nameof(IsCustomCachePath));
             ShowNotification(IsRussian ? $"Ошибка сброса папки: {ex.Message}" : $"Reset failed: {ex.Message}");
         }
     }
@@ -2115,18 +2119,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         {
             await _audioCacheService.ClearCacheAsync();
 
-            string cacheFolder = _audioCacheService.CacheDirectory;
-            if (Directory.Exists(cacheFolder))
-            {
-                var files = Directory.GetFiles(cacheFolder);
-                foreach (var f in files)
-                {
-                    try { File.Delete(f); } catch { }
-                }
-            }
-
             CalculateCacheSize();
-            ShowNotification(IsRussian ? "Аудио и системный кэш успешно очищены." : "Audio and application cache successfully cleared.");
+            ShowNotification(IsRussian ? "Аудиокэш очищен." : "Audio cache cleared.");
         }
         catch (Exception ex)
         {

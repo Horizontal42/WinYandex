@@ -42,19 +42,26 @@ public sealed class AudioCacheMetadata
     [JsonPropertyName("version")]
     public int Version { get; set; } = 2;
 
-    [JsonPropertyName("entries")]
+    [JsonRequired, JsonPropertyName("entries")]
     public Dictionary<string, AudioCacheEntry> Entries { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class AudioCacheService : IAudioCacheService
 {
     private const int MaxTempDecryptedFiles = 4;
+    private const string IndexName = "audio_cache_index.json";
+    private const string CacheFolder = "WinYandex.Cache";
 
     private readonly ISettingsService _settingsService;
     private string _cacheBaseDir;
-    private string _audioDir;
-    private string _tempDecryptedDir;
-    private string _indexFilePath;
+    private readonly string _defaultDir = GetDefaultCacheDir();
+    private readonly Task _initialization;
+    private string _audioDir => Path.Combine(_cacheBaseDir, "Audio");
+    private string _tempDecryptedDir => Path.Combine(_cacheBaseDir, "TempDecrypted");
+    private string _indexFilePath => Path.Combine(_cacheBaseDir, IndexName);
+    private DateTime? _indexStamp;
+    private bool _indexLoaded;
+    private int _generation;
 
     public string CacheDirectory => _cacheBaseDir;
     public string AudioDirectory => _audioDir;
@@ -84,21 +91,16 @@ public sealed class AudioCacheService : IAudioCacheService
         return Path.Combine(appData, "YMusic", "Cache");
     }
 
-    private static string ResolveCacheDir(string? configuredDir)
+    private string ResolveCacheDir(string? configuredDir, bool restoring = false)
     {
-        if (string.IsNullOrWhiteSpace(configuredDir))
-        {
-            return GetDefaultCacheDir();
-        }
-
-        try
-        {
-            return Path.GetFullPath(configuredDir);
-        }
-        catch
-        {
-            return GetDefaultCacheDir();
-        }
+        if (string.IsNullOrWhiteSpace(configuredDir)) return _defaultDir;
+        if (!Path.IsPathFullyQualified(configuredDir)) throw new ArgumentException("Expected an absolute cache path.");
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredDir));
+        if (string.Equals(root, _defaultDir, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetFileName(root), CacheFolder, StringComparison.OrdinalIgnoreCase) ||
+            (restoring && File.Exists(Path.Combine(root, IndexName))))
+            return root;
+        return Path.Combine(root, CacheFolder);
     }
 
     internal static string GetQualityKey(AudioQualityPreference preference) => preference switch
@@ -208,143 +210,158 @@ public sealed class AudioCacheService : IAudioCacheService
         };
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("YMusic/1.0 (Windows NT 10.0; Win64; x64)");
 
-        string configured = _settingsService.AudioCacheLocation;
-        _cacheBaseDir = ResolveCacheDir(configured);
-        _audioDir = Path.Combine(_cacheBaseDir, "Audio");
-        _tempDecryptedDir = Path.Combine(_cacheBaseDir, "TempDecrypted");
-        _indexFilePath = Path.Combine(_cacheBaseDir, "audio_cache_index.json");
-
-        try
+        try { _cacheBaseDir = ResolveCacheDir(_settingsService.AudioCacheLocation, restoring: true); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
         {
-            Directory.CreateDirectory(_cacheBaseDir);
-            Directory.CreateDirectory(_audioDir);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[AudioCache] Failed to initialize directory '{_cacheBaseDir}': {ex.Message}. Falling back to default.");
-            _cacheBaseDir = GetDefaultCacheDir();
-            _audioDir = Path.Combine(_cacheBaseDir, "Audio");
-            _tempDecryptedDir = Path.Combine(_cacheBaseDir, "TempDecrypted");
-            _indexFilePath = Path.Combine(_cacheBaseDir, "audio_cache_index.json");
-            try
-            {
-                Directory.CreateDirectory(_cacheBaseDir);
-                Directory.CreateDirectory(_audioDir);
-            }
-            catch { }
+            _cacheBaseDir = _defaultDir;
         }
 
-        _saveDebounceTimer = new System.Timers.Timer(2000)
-        {
-            AutoReset = false
-        };
+        _saveDebounceTimer = new System.Timers.Timer(2000) { AutoReset = false };
         _saveDebounceTimer.Elapsed += (_, _) => FlushIndexIfDirty();
-
         _settingsService.SettingChanged += OnSettingChanged;
-
-        _ = Task.Run(() =>
+        _initialization = Task.Run(() =>
         {
             LoadIndexAndSelfHeal();
             NotifyCacheUpdated();
         });
     }
 
+    private static void EnsureCacheFolder(string root)
+    {
+        var audio = Path.Combine(root, "Audio");
+        RequirePlainPath(audio);
+        RequirePlainPath(Path.Combine(root, "TempDecrypted"));
+        Directory.CreateDirectory(audio);
+    }
+
     public async Task<bool> ChangeCacheLocationAsync(string? newLocation, bool moveExistingFiles = true)
     {
-        string targetBaseDir = ResolveCacheDir(newLocation);
-        string currentBaseDir;
+        await _initialization.ConfigureAwait(false);
+        var target = ResolveCacheDir(newLocation);
+        try { await Task.Run(() => ChangeLocation(target, moveExistingFiles)).ConfigureAwait(false); }
+        finally { NotifyCacheUpdated(); }
+        return true;
+    }
+
+    private void ChangeLocation(string target, bool moveExistingFiles)
+    {
         lock (_lock)
         {
-            currentBaseDir = _cacheBaseDir;
-        }
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
+            if (string.Equals(target, _cacheBaseDir, StringComparison.OrdinalIgnoreCase)) return;
+            EnsureCacheFolder(target);
+            var destination = ReadIndex(target, out var stamp);
+            var source = _cacheBaseDir;
+            var sourceIndex = _indexFilePath;
+            if (_isDirty && !SaveIndexLocked())
+                throw new IOException($"Could not save {sourceIndex}");
+            var sourceStamp = _indexStamp;
+            var previous = _metadata;
+            var move = moveExistingFiles && previous.Entries.Count != 0;
+            if (move)
+            {
+                if (!_indexLoaded || IndexStamp(sourceIndex) != sourceStamp)
+                    throw new IOException($"Source cache index changed: {sourceIndex}");
+                stamp = CopyCache(source, target, previous, destination, stamp);
+            }
 
-        if (string.Equals(Path.GetFullPath(targetBaseDir).TrimEnd('\\'), Path.GetFullPath(currentBaseDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            // Commit the new index and location before removing anything from the old cache.
+            string oldSetting = _settingsService.AudioCacheLocation;
+            _settingsService.AudioCacheLocation = string.Equals(target, _defaultDir, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty : target;
+            if (!_settingsService.TryFlush())
+            {
+                _settingsService.AudioCacheLocation = oldSetting;
+                throw new IOException("Could not save cache location. Original files retained.");
+            }
+
+            CancelDownloads();
+            _saveDebounceTimer.Stop();
+            _cacheBaseDir = target;
+            _metadata = destination;
+            _indexStamp = stamp;
+            _indexLoaded = true;
+            _isDirty = false;
+            RebuildCachedKeysLocked();
+
+            if (move)
+            {
+                if (IndexStamp(sourceIndex) != sourceStamp)
+                    throw new IOException($"Cache copied. Source index changed: {sourceIndex}");
+                foreach (var (key, entry) in previous.Entries.ToArray())
+                {
+                    if (ExistingAudio(target, entry) != null && RemoveAudio(source, entry))
+                        previous.Entries.Remove(key);
+                }
+                WriteIndex(sourceIndex, previous, sourceStamp);
+                if (previous.Entries.Count != 0)
+                    throw new IOException("Cache copied. Could not remove: " +
+                        string.Join(", ", previous.Entries.Values.Select(e => e.RelativePath)));
+            }
+        }
+    }
+
+    private static bool SameContent(Stream source, Stream destination) =>
+        source.Length == destination.Length && System.Security.Cryptography.SHA256.HashData(source)
+            .AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(destination));
+
+    private static DateTime CopyCache(string source, string target, AudioCacheMetadata previous,
+        AudioCacheMetadata destination, DateTime? stamp)
+    {
+        var files = new List<(string Source, string Target)>();
+        var conflicts = new List<string>();
+        foreach (var (key, entry) in previous.Entries)
         {
-            return true;
+            var from = ExistingAudio(source, entry);
+            var to = AudioPath(target, entry);
+            if (from != null && to != null && destination.Entries.TryGetValue(key, out var existing) &&
+                ExistingAudio(target, existing) == to)
+            {
+                // A previous migration may have copied the data before settings could be saved.
+                using var input = File.OpenRead(from);
+                using var output = File.OpenRead(to);
+                if (SameContent(input, output)) continue;
+            }
+            if (from == null || to == null || File.Exists(to) || Directory.Exists(to) ||
+                !destination.Entries.TryAdd(key, entry))
+                conflicts.Add(entry.RelativePath);
+            else
+                files.Add((from, to));
         }
+        if (conflicts.Count > 0)
+            throw new IOException("Missing or conflicting cache files: " + string.Join(", ", conflicts));
 
-        string targetAudioDir = Path.Combine(targetBaseDir, "Audio");
-        string targetTempDir = Path.Combine(targetBaseDir, "TempDecrypted");
-        string targetIndexFilePath = Path.Combine(targetBaseDir, "audio_cache_index.json");
-
+        var created = new List<string>();
         try
         {
-            Directory.CreateDirectory(targetBaseDir);
-            Directory.CreateDirectory(targetAudioDir);
+            foreach (var (from, to) in files)
+            {
+                using var input = File.OpenRead(from);
+                using var output = new FileStream(to, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                created.Add(to);
+                input.CopyTo(output);
+                output.Flush(flushToDisk: true);
+                output.Position = input.Position = 0;
+                if (!SameContent(input, output))
+                    throw new IOException($"Cache copy verification failed: {to}");
+            }
+            return WriteIndex(Path.Combine(target, IndexName), destination, stamp);
         }
-        catch (Exception ex)
+        catch
         {
-            Debug.WriteLine($"[AudioCache] Failed to create directories at '{targetBaseDir}': {ex.Message}");
-            throw new InvalidOperationException($"Cannot access or create target directory '{targetBaseDir}': {ex.Message}", ex);
+            foreach (var path in created) TryDeleteFile(path);
+            throw;
         }
+    }
 
-        // Cancel pending background downloads
+    private void CancelDownloads()
+    {
+        _generation++;
         foreach (var kvp in _activeDownloads)
         {
-            try { kvp.Value.Cancel(); } catch { }
+            try { kvp.Value.Cancel(); } catch (ObjectDisposedException) { }
         }
         _activeDownloads.Clear();
-
-        await Task.Run(() =>
-        {
-            lock (_lock)
-            {
-                _saveDebounceTimer.Stop();
-                FlushIndexIfDirty();
-
-                if (moveExistingFiles && Directory.Exists(_audioDir))
-                {
-                    try
-                    {
-                        var files = Directory.GetFiles(_audioDir);
-                        foreach (var file in files)
-                        {
-                            try
-                            {
-                                string fileName = Path.GetFileName(file);
-                                string destFile = Path.Combine(targetAudioDir, fileName);
-                                if (!File.Exists(destFile))
-                                {
-                                    File.Copy(file, destFile, overwrite: true);
-                                }
-                                try { File.Delete(file); } catch { }
-                            }
-                            catch (Exception ex)
-                            {
-                                Debug.WriteLine($"[AudioCache] Error copying audio file '{file}': {ex.Message}");
-                            }
-                        }
-
-                        if (File.Exists(_indexFilePath))
-                        {
-                            try
-                            {
-                                File.Copy(_indexFilePath, targetIndexFilePath, overwrite: true);
-                                try { File.Delete(_indexFilePath); } catch { }
-                            }
-                            catch { }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"[AudioCache] Error during cache migration: {ex.Message}");
-                    }
-                }
-
-                CleanupTempDecryptedDirLocked(_tempDecryptedDir, keepCount: 0);
-
-                _cacheBaseDir = targetBaseDir;
-                _audioDir = targetAudioDir;
-                _tempDecryptedDir = targetTempDir;
-                _indexFilePath = targetIndexFilePath;
-
-                LoadIndexAndSelfHeal();
-            }
-        });
-
-        _settingsService.AudioCacheLocation = (string.Equals(targetBaseDir, GetDefaultCacheDir(), StringComparison.OrdinalIgnoreCase) ? string.Empty : targetBaseDir);
-        NotifyCacheUpdated();
-        return true;
     }
 
     private void OnSettingChanged(object? sender, string propName)
@@ -359,147 +376,136 @@ public sealed class AudioCacheService : IAudioCacheService
         }
     }
 
+    // Never use a path from the index directly. Reconstruct the one filename the
+    // writer could have produced, including the pre-quality-key (v1) layout.
+    private static string? AudioPath(string root, AudioCacheEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.TrackId) || string.IsNullOrWhiteSpace(entry.Codec) ||
+            string.IsNullOrWhiteSpace(entry.RelativePath) || entry.QualityKey is not ("aac" or "mp3" or "hq" or "lq" or "lossless"))
+            return null;
+
+        var ext = Path.GetExtension(entry.RelativePath).ToLowerInvariant();
+        if (ext is not (".mp3" or ".flac" or ".aac" or ".m4a" or ".mp4")) return null;
+
+        string id = SanitizeFileName(entry.TrackId);
+        string suffix = $"{SanitizeFileName(entry.Codec)}_{entry.BitrateInKbps}{ext}";
+        string relative = entry.RelativePath.Replace('\\', '/');
+        if (!string.Equals(relative, $"Audio/{id}_{entry.QualityKey}_{suffix}", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(relative, $"Audio/{id}_{suffix}", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var full = Path.GetFullPath(Path.Combine(root, relative));
+        if (!string.Equals(Path.GetDirectoryName(full), Path.Combine(root, "Audio"), StringComparison.OrdinalIgnoreCase))
+            return null;
+        RequirePlainPath(full);
+        return full;
+    }
+
+    private static void RequirePlainPath(string path)
+    {
+        // A lexical prefix check alone doesn't protect against junctions or file symlinks.
+        for (string? part = Path.GetFullPath(path); part != null; part = Path.GetDirectoryName(part))
+        {
+            try
+            {
+                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException($"Cache path contains a link: {part}");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+    }
+
+    private static string? ExistingAudio(string root, AudioCacheEntry entry)
+    {
+        string? path = AudioPath(root, entry);
+        if (path == null) return null;
+        var file = new FileInfo(path);
+        return file.Exists && file.Length > 0 && file.Length == entry.FileSizeBytes ? path : null;
+    }
+
+    private string? TryFindAudio(AudioCacheEntry entry)
+    {
+        try { return ExistingAudio(_cacheBaseDir, entry); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static bool RemoveAudio(string root, AudioCacheEntry entry)
+    {
+        try
+        {
+            var path = AudioPath(root, entry);
+            if (path == null) return false;
+            if (!File.Exists(path)) return true;
+            if (new FileInfo(path).Length != entry.FileSizeBytes) return false;
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[AudioCache] Could not remove {entry.RelativePath}: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static DateTime? IndexStamp(string path)
+    {
+        RequirePlainPath(path);
+        return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
+    }
+
+    private static AudioCacheMetadata ReadIndex(string root, out DateTime? stamp)
+    {
+        var index = Path.Combine(root, IndexName);
+        stamp = IndexStamp(index);
+        var result = new AudioCacheMetadata();
+        if (stamp == null) return result;
+
+        using var stream = File.OpenRead(index);
+        var loaded = JsonSerializer.Deserialize<AudioCacheMetadata>(stream, JsonOptions);
+        if (loaded?.Entries == null || loaded.Version is not (1 or 2))
+            throw new InvalidDataException($"Unsupported cache index: {index}");
+
+        foreach (var (key, entry) in loaded.Entries)
+        {
+            if (entry == null) continue;
+            var parts = key.Split('|', 2);
+            if (string.IsNullOrWhiteSpace(entry.TrackId)) entry.TrackId = parts[0];
+            if (string.IsNullOrWhiteSpace(entry.Codec)) continue;
+            if (string.IsNullOrWhiteSpace(entry.QualityKey))
+                entry.QualityKey = parts.Length == 2 ? parts[1] : InferQualityKeyFromEntry(entry);
+            entry.QualityKey = entry.QualityKey.ToLowerInvariant();
+            if (loaded.Version == 1 && entry.FileSizeBytes == 0 &&
+                AudioPath(root, entry) is string legacyPath && File.Exists(legacyPath))
+                entry.FileSizeBytes = new FileInfo(legacyPath).Length;
+
+            // Stale, malformed and unresolvable rows never authorize a deletion.
+            if (ExistingAudio(root, entry) == null) continue;
+            result.Entries.Add(MakeCacheKey(entry.TrackId, entry.QualityKey), entry);
+        }
+        return result;
+    }
+
     private void LoadIndexAndSelfHeal()
     {
         lock (_lock)
         {
+            if (_isDisposed) return;
             try
             {
-                if (File.Exists(_indexFilePath))
-                {
-                    string json = File.ReadAllText(_indexFilePath);
-                    var loaded = JsonSerializer.Deserialize<AudioCacheMetadata>(json, JsonOptions);
-                    if (loaded?.Entries != null)
-                    {
-                        loaded.Entries = new Dictionary<string, AudioCacheEntry>(loaded.Entries, StringComparer.OrdinalIgnoreCase);
-                        _metadata = loaded;
-                    }
-                }
+                EnsureCacheFolder(_cacheBaseDir);
+                _metadata = ReadIndex(_cacheBaseDir, out _indexStamp);
+                _indexLoaded = true;
+                CleanupTemporaryFiles(_audioDir, 0, audioParts: true);
+                CleanupTemporaryFiles(_tempDecryptedDir, 0);
+                if (EnforceCacheLimitLocked()) SaveIndexLocked();
+                RebuildCachedKeysLocked();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[AudioCache] Error loading index: {ex.Message}");
-                _metadata = new AudioCacheMetadata();
+                Debug.WriteLine($"[AudioCache] Could not open cache: {ex.Message}");
             }
-
-            // Cleanup partial/temporary files from interrupted previous sessions
-            try
-            {
-                var tempFiles = Directory.GetFiles(_audioDir, "temp_*");
-                foreach (var tempFile in tempFiles)
-                {
-                    try { File.Delete(tempFile); } catch { }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[AudioCache] Error cleaning temp files: {ex.Message}");
-            }
-
-            CleanupTempDecryptedDirLocked(_tempDecryptedDir, keepCount: 0);
-
-            bool changed = false;
-
-            // Migrate v1 index keys ("trackId") to v2 quality-aware keys ("trackId|qualityKey")
-            var migratedEntries = new Dictionary<string, AudioCacheEntry>(StringComparer.OrdinalIgnoreCase);
-            foreach (var kvp in _metadata.Entries)
-            {
-                var entry = kvp.Value;
-                if (string.IsNullOrWhiteSpace(entry.TrackId))
-                {
-                    int sep = kvp.Key.IndexOf('|');
-                    entry.TrackId = sep > 0 ? kvp.Key[..sep] : kvp.Key;
-                    changed = true;
-                }
-
-                string qualityKey;
-                int pipeIndex = kvp.Key.IndexOf('|');
-                if (pipeIndex > 0 && pipeIndex < kvp.Key.Length - 1)
-                {
-                    qualityKey = string.IsNullOrWhiteSpace(entry.QualityKey)
-                        ? kvp.Key[(pipeIndex + 1)..].ToLowerInvariant()
-                        : entry.QualityKey.ToLowerInvariant();
-                }
-                else
-                {
-                    qualityKey = InferQualityKeyFromEntry(entry);
-                    changed = true;
-                }
-
-                if (!string.Equals(entry.QualityKey, qualityKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    entry.QualityKey = qualityKey;
-                    changed = true;
-                }
-
-                string normalizedKey = MakeCacheKey(entry.TrackId, qualityKey);
-                if (!string.Equals(kvp.Key, normalizedKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    changed = true;
-                }
-
-                migratedEntries[normalizedKey] = entry;
-            }
-
-            if (_metadata.Version != 2)
-            {
-                _metadata.Version = 2;
-                changed = true;
-            }
-
-            _metadata.Entries = migratedEntries;
-
-            // Self-heal: remove missing or empty entries from index
-            var missingKeys = new List<string>();
-            foreach (var kvp in _metadata.Entries)
-            {
-                string fullPath = Path.Combine(_cacheBaseDir, kvp.Value.RelativePath);
-                if (!File.Exists(fullPath))
-                {
-                    missingKeys.Add(kvp.Key);
-                }
-                else
-                {
-                    try
-                    {
-                        var info = new FileInfo(fullPath);
-                        if (info.Length == 0)
-                        {
-                            missingKeys.Add(kvp.Key);
-                            try { File.Delete(fullPath); } catch { }
-                        }
-                        else
-                        {
-                            kvp.Value.FileSizeBytes = info.Length;
-                        }
-                    }
-                    catch
-                    {
-                        missingKeys.Add(kvp.Key);
-                    }
-                }
-            }
-
-            if (missingKeys.Count > 0)
-            {
-                foreach (var k in missingKeys)
-                {
-                    _metadata.Entries.Remove(k);
-                }
-                changed = true;
-            }
-
-            if (EnforceCacheLimitLocked())
-            {
-                changed = true;
-            }
-
-            if (changed)
-            {
-                SaveIndexLocked();
-            }
-
-            RebuildCachedKeysLocked();
         }
     }
 
@@ -582,8 +588,7 @@ public sealed class AudioCacheService : IAudioCacheService
             return false;
         }
 
-        string fullPath = Path.Combine(_cacheBaseDir, entry.RelativePath);
-        if (File.Exists(fullPath))
+        if (TryFindAudio(entry) is string fullPath)
         {
             if (updateAccessTime)
             {
@@ -667,8 +672,7 @@ public sealed class AudioCacheService : IAudioCacheService
         {
             if (_metadata.Entries.TryGetValue(cacheKey, out var existing))
             {
-                string fullPath = Path.Combine(_cacheBaseDir, existing.RelativePath);
-                if (File.Exists(fullPath))
+                if (TryFindAudio(existing) != null)
                 {
                     return;
                 }
@@ -733,7 +737,7 @@ public sealed class AudioCacheService : IAudioCacheService
         }
         finally
         {
-            _activeDownloads.TryRemove(cacheKey, out _);
+            _activeDownloads.TryRemove(KeyValuePair.Create(cacheKey, cts));
             cts.Dispose();
         }
     }
@@ -795,16 +799,7 @@ public sealed class AudioCacheService : IAudioCacheService
         {
             if (_metadata.Entries.TryGetValue(cacheKey, out var entry))
             {
-                string fullPath = Path.Combine(_cacheBaseDir, entry.RelativePath);
-                try
-                {
-                    if (File.Exists(fullPath))
-                    {
-                        File.Delete(fullPath);
-                    }
-                }
-                catch { }
-
+                if (!RemoveAudio(_cacheBaseDir, entry)) return;
                 _metadata.Entries.Remove(cacheKey);
                 _cachedKeys.TryRemove(cacheKey, out _);
                 SaveIndexLocked();
@@ -828,15 +823,18 @@ public sealed class AudioCacheService : IAudioCacheService
     {
         string baseDirAtStart;
         string audioDirAtStart;
+        int generation;
+        await _initialization.ConfigureAwait(false);
         lock (_lock)
         {
+            if (!_indexLoaded || _isDisposed) return null;
+            generation = _generation;
             baseDirAtStart = _cacheBaseDir;
             audioDirAtStart = _audioDir;
 
             if (_metadata.Entries.TryGetValue(cacheKey, out var existingEntry))
             {
-                string existingFullPath = Path.Combine(_cacheBaseDir, existingEntry.RelativePath);
-                if (File.Exists(existingFullPath))
+                if (TryFindAudio(existingEntry) is string existingFullPath)
                 {
                     return existingFullPath;
                 }
@@ -853,6 +851,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
         try
         {
+            RequirePlainPath(audioDirAtStart);
             Directory.CreateDirectory(audioDirAtStart);
             var (ok, ext, fileSize) = await DownloadAndOptionallyDecryptAsync(streamUrl, quality, tempFullPath, cancellationToken)
                 .ConfigureAwait(false);
@@ -880,7 +879,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
             lock (_lock)
             {
-                if (_isDisposed ||
+                if (_isDisposed || generation != _generation ||
                     cancellationToken.IsCancellationRequested ||
                     !string.Equals(_cacheBaseDir, baseDirAtStart, StringComparison.OrdinalIgnoreCase))
                 {
@@ -888,28 +887,13 @@ public sealed class AudioCacheService : IAudioCacheService
                     return null;
                 }
 
+                if (AudioPath(_cacheBaseDir, entry) == null)
+                    throw new IOException("Invalid cache file name.");
                 if (_metadata.Entries.TryGetValue(cacheKey, out var previousEntry) &&
-                    !string.Equals(previousEntry.RelativePath, targetRelativePath, StringComparison.OrdinalIgnoreCase))
+                    TryFindAudio(previousEntry) is string concurrent)
                 {
-                    TryDeleteFile(Path.Combine(_cacheBaseDir, previousEntry.RelativePath));
-                }
-
-                if (File.Exists(targetFullPath))
-                {
-                    try
-                    {
-                        File.Delete(targetFullPath);
-                    }
-                    catch
-                    {
-                        // Existing target might be open by AudioGraph; return it if valid.
-                        TryDeleteFile(tempFullPath);
-                        if (new FileInfo(targetFullPath).Length > 0)
-                        {
-                            return targetFullPath;
-                        }
-                        return null;
-                    }
+                    TryDeleteFile(tempFullPath);
+                    return concurrent;
                 }
 
                 File.Move(tempFullPath, targetFullPath);
@@ -943,8 +927,12 @@ public sealed class AudioCacheService : IAudioCacheService
         CancellationToken cancellationToken)
     {
         string tempDir;
+        int generation;
+        await _initialization.ConfigureAwait(false);
         lock (_lock)
         {
+            if (_isDisposed) return null;
+            generation = _generation;
             tempDir = _tempDecryptedDir;
         }
 
@@ -953,6 +941,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
         try
         {
+            RequirePlainPath(tempDir);
             Directory.CreateDirectory(tempDir);
             var (ok, ext, _) = await DownloadAndOptionallyDecryptAsync(streamUrl, quality, tempPartPath, cancellationToken)
                 .ConfigureAwait(false);
@@ -963,11 +952,16 @@ public sealed class AudioCacheService : IAudioCacheService
             }
 
             string finalPath = Path.Combine(tempDir, $"dec_{sanitizedId}_{Guid.NewGuid():N}{ext}");
-            File.Move(tempPartPath, finalPath, overwrite: true);
-
             lock (_lock)
             {
-                CleanupTempDecryptedDirLocked(tempDir, keepCount: MaxTempDecryptedFiles);
+                if (_isDisposed || generation != _generation || cancellationToken.IsCancellationRequested)
+                {
+                    TryDeleteFile(tempPartPath);
+                    return null;
+                }
+                RequirePlainPath(tempDir);
+                File.Move(tempPartPath, finalPath);
+                CleanupTemporaryFiles(tempDir, MaxTempDecryptedFiles);
             }
 
             return finalPath;
@@ -1007,9 +1001,10 @@ public sealed class AudioCacheService : IAudioCacheService
         }
 
         long? expectedContentLength = response.Content.Headers.ContentLength;
+        RequirePlainPath(tempFullPath);
 
         await using (var remoteStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-        await using (var fileStream = new FileStream(tempFullPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        await using (var fileStream = new FileStream(tempFullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
         {
             if (isEncrypted && aesKey != null)
             {
@@ -1050,84 +1045,85 @@ public sealed class AudioCacheService : IAudioCacheService
         return (true, ext, fileInfo.Length);
     }
 
-    private static void CleanupTempDecryptedDirLocked(string dir, int keepCount)
+    private static bool IsTemporaryFile(FileInfo file, bool audioParts)
+    {
+        if ((file.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+        string stem = Path.GetFileNameWithoutExtension(file.Name);
+        int split = stem.LastIndexOf('_');
+        if (split <= 0 || !Guid.TryParseExact(stem[(split + 1)..], "N", out _)) return false;
+        if (audioParts)
+            return stem.StartsWith("temp_", StringComparison.Ordinal) && file.Extension == ".part" &&
+                stem[..split].Split('_')[^1] is "aac" or "mp3" or "hq" or "lq" or "lossless";
+        return (stem.StartsWith("part_", StringComparison.Ordinal) && file.Extension == ".part") ||
+               (stem.StartsWith("dec_", StringComparison.Ordinal) &&
+                file.Extension is ".mp3" or ".flac" or ".aac" or ".m4a" or ".mp4");
+    }
+
+    private static bool CleanupTemporaryFiles(string dir, int keepCount, bool audioParts = false)
     {
         try
         {
-            if (!Directory.Exists(dir))
-            {
-                return;
-            }
-
-            var files = new DirectoryInfo(dir)
-                .GetFiles()
+            RequirePlainPath(dir);
+            if (!Directory.Exists(dir)) return true;
+            bool ok = true;
+            var files = new DirectoryInfo(dir).EnumerateFiles(audioParts ? "temp_*.part" : "*")
+                .Where(f => IsTemporaryFile(f, audioParts))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
-                .ToList();
-
-            for (int i = keepCount; i < files.Count; i++)
-            {
-                TryDeleteFile(files[i].FullName);
-            }
+                .Skip(keepCount);
+            foreach (var file in files)
+                ok &= TryDeleteFile(file.FullName);
+            return ok;
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[AudioCache] Error cleaning TempDecrypted dir: {ex.Message}");
+            Debug.WriteLine($"[AudioCache] Could not clean temporary files: {ex.Message}");
+            return false;
         }
     }
 
-    private static void TryDeleteFile(string path)
+    private static bool TryDeleteFile(string path)
     {
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
+            RequirePlainPath(path);
+            File.Delete(path);
+            return true;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[AudioCache] Could not remove {path}: {ex.Message}");
+            return false;
+        }
     }
 
-    public Task ClearCacheAsync()
+    public async Task ClearCacheAsync()
     {
-        return Task.Run(() =>
+        await _initialization.ConfigureAwait(false);
+        var failures = new List<string>();
+        await Task.Run(() =>
         {
-            // Cancel active downloads
-            foreach (var kvp in _activeDownloads)
-            {
-                try { kvp.Value.Cancel(); } catch { }
-            }
-            _activeDownloads.Clear();
-
             lock (_lock)
             {
+                if (!_indexLoaded || IndexStamp(_indexFilePath) != _indexStamp)
+                    throw new IOException($"Could not verify the cache index: {_indexFilePath}");
+                CancelDownloads();
                 _saveDebounceTimer.Stop();
-                _isDirty = false;
-
-                try
+                foreach (var (key, entry) in _metadata.Entries.ToArray())
                 {
-                    if (Directory.Exists(_audioDir))
-                    {
-                        var files = Directory.GetFiles(_audioDir);
-                        foreach (var file in files)
-                        {
-                            TryDeleteFile(file);
-                        }
-                    }
+                    if (RemoveAudio(_cacheBaseDir, entry))
+                        _metadata.Entries.Remove(key);
+                    else
+                        failures.Add(entry.RelativePath);
                 }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[AudioCache] Error clearing audio files: {ex.Message}");
-                }
-
-                CleanupTempDecryptedDirLocked(_tempDecryptedDir, keepCount: 0);
-
-                _metadata.Entries.Clear();
-                _cachedKeys.Clear();
-                SaveIndexLocked();
+                RebuildCachedKeysLocked();
+                if (!CleanupTemporaryFiles(_tempDecryptedDir, 0)) failures.Add("TempDecrypted");
+                if (!CleanupTemporaryFiles(_audioDir, 0, audioParts: true)) failures.Add("Audio");
+                if (!SaveIndexLocked()) failures.Add(IndexName);
             }
-
-            NotifyCacheUpdated();
-        });
+        }).ConfigureAwait(false);
+        NotifyCacheUpdated();
+        if (failures.Count != 0)
+            throw new IOException(string.Join(", ", failures));
     }
 
     public long GetTotalCacheSizeBytes()
@@ -1197,22 +1193,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
         foreach (var kvp in sortedEntries)
         {
-            string fullPath = Path.Combine(_cacheBaseDir, kvp.Value.RelativePath);
-            bool deleted = false;
-            try
-            {
-                if (File.Exists(fullPath))
-                {
-                    File.Delete(fullPath);
-                }
-                deleted = true;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[AudioCache] Could not delete evicted file {fullPath}: {ex.Message}");
-            }
-
-            if (deleted)
+            if (RemoveAudio(_cacheBaseDir, kvp.Value))
             {
                 evictedKeys.Add(kvp.Key);
                 totalBytes -= kvp.Value.FileSizeBytes;
@@ -1233,19 +1214,48 @@ public sealed class AudioCacheService : IAudioCacheService
         return evictedKeys.Count > 0;
     }
 
-    private void SaveIndexLocked()
+    private static DateTime WriteIndex(string path, AudioCacheMetadata metadata, DateTime? expected)
     {
+        if (IndexStamp(path) != expected)
+            throw new IOException($"Cache index changed: {path}");
+
+        string tmpFile = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool created = false;
         try
         {
-            string json = JsonSerializer.Serialize(_metadata, JsonOptions);
-            string tmpFile = _indexFilePath + ".tmp";
-            File.WriteAllText(tmpFile, json);
-            File.Move(tmpFile, _indexFilePath, overwrite: true);
+            using (var stream = new FileStream(tmpFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                JsonSerializer.Serialize(stream, metadata, JsonOptions);
+                stream.Flush(flushToDisk: true);
+            }
+            var stamp = File.GetLastWriteTimeUtc(tmpFile);
+            if (IndexStamp(path) != expected)
+                throw new IOException($"Cache index changed: {path}");
+            File.Move(tmpFile, path, overwrite: expected.HasValue);
+            return stamp;
+        }
+        catch
+        {
+            if (created) TryDeleteFile(tmpFile);
+            throw;
+        }
+    }
+
+    private bool SaveIndexLocked()
+    {
+        if (!_indexLoaded) return false;
+        try
+        {
+            _indexStamp = WriteIndex(_indexFilePath, _metadata, _indexStamp);
             _isDirty = false;
+            return true;
         }
         catch (Exception ex)
         {
+            _isDirty = true;
             Debug.WriteLine($"[AudioCache] Error saving index: {ex.Message}");
+            return false;
         }
     }
 
@@ -1289,7 +1299,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
         lock (_lock)
         {
-            CleanupTempDecryptedDirLocked(_tempDecryptedDir, keepCount: 0);
+            if (_indexLoaded) CleanupTemporaryFiles(_tempDecryptedDir, 0);
         }
 
         foreach (var kvp in _activeDownloads)

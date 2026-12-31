@@ -79,4 +79,5 @@ public interface ISettingsService
 
     void Save();
     void Flush();
+    bool TryFlush();
 }
