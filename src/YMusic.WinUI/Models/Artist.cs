@@ -153,6 +153,15 @@ public sealed class ArtistAlbumsResponse
     public PagerInfo? Pager { get; set; }
 }
 
+public sealed class ArtistTracksResponse
+{
+    [JsonPropertyName("tracks")]
+    public List<Track>? Tracks { get; set; }
+
+    [JsonPropertyName("pager")]
+    public PagerInfo? Pager { get; set; }
+}
+
 public sealed class PagerInfo
 {
     [JsonPropertyName("page")]
