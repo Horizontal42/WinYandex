@@ -91,7 +91,6 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentHeader);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _httpClient.DefaultRequestHeaders.Add("X-Yandex-Music-Client", ClientHeader);
-        _httpClient.DefaultRequestHeaders.Add("Accept-Language", "ru");
 
         _jsonOptions = new JsonSerializerOptions
         {
@@ -2937,6 +2936,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         HttpRequestMessage CreateRequest()
         {
             var req = new HttpRequestMessage(method, endpoint);
+            string apiLang = string.Equals(App.Loc?.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
+            req.Headers.TryAddWithoutValidation("Accept-Language", apiLang);
             if (clientHeader != null)
             {
                 req.Headers.Add("X-Yandex-Music-Client", clientHeader);

@@ -233,8 +233,53 @@ public sealed partial class ProfileViewModel : BaseViewModel
     [ObservableProperty]
     private int _selectedCategoryIndex = 1;
 
+    private bool _isProfileSectionLoaded = true;
+    private bool _isAudioSectionLoaded;
+    private bool _isAppearanceSectionLoaded;
+    private bool _isIntegrationsSectionLoaded;
+    private bool _isSystemSectionLoaded;
+    private bool _isStorageSectionLoaded;
+    private bool _isAboutSectionLoaded;
+
+    public bool IsProfileSectionLoaded => _isProfileSectionLoaded;
+    public bool IsAudioSectionLoaded => _isAudioSectionLoaded;
+    public bool IsAppearanceSectionLoaded => _isAppearanceSectionLoaded;
+    public bool IsIntegrationsSectionLoaded => _isIntegrationsSectionLoaded;
+    public bool IsSystemSectionLoaded => _isSystemSectionLoaded;
+    public bool IsStorageSectionLoaded => _isStorageSectionLoaded;
+    public bool IsAboutSectionLoaded => _isAboutSectionLoaded;
+
+    /// <summary>
+    /// Resets monotonic lazy-load flags for a freshly created ProfilePage so only the active
+    /// section is materialized initially. Sections are never unloaded while the page is alive
+    /// (visibility toggles instead), avoiding WinUI 3 x:Load + TwoWay ComboBox NullReferenceException
+    /// and repeated XAML re-inflation lag when switching categories.
+    /// </summary>
+    public void ResetLoadedSections()
+    {
+        _isProfileSectionLoaded = ShowProfileSection;
+        _isAudioSectionLoaded = ShowAudioSection;
+        _isAppearanceSectionLoaded = ShowAppearanceSection;
+        _isIntegrationsSectionLoaded = ShowIntegrationsSection;
+        _isSystemSectionLoaded = ShowSystemSection;
+        _isStorageSectionLoaded = ShowStorageSection;
+        _isAboutSectionLoaded = ShowAboutSection;
+    }
+
+    private void LatchLoadedSections()
+    {
+        if (ShowProfileSection && !_isProfileSectionLoaded) { _isProfileSectionLoaded = true; OnPropertyChanged(nameof(IsProfileSectionLoaded)); }
+        if (ShowAudioSection && !_isAudioSectionLoaded) { _isAudioSectionLoaded = true; OnPropertyChanged(nameof(IsAudioSectionLoaded)); }
+        if (ShowAppearanceSection && !_isAppearanceSectionLoaded) { _isAppearanceSectionLoaded = true; OnPropertyChanged(nameof(IsAppearanceSectionLoaded)); }
+        if (ShowIntegrationsSection && !_isIntegrationsSectionLoaded) { _isIntegrationsSectionLoaded = true; OnPropertyChanged(nameof(IsIntegrationsSectionLoaded)); }
+        if (ShowSystemSection && !_isSystemSectionLoaded) { _isSystemSectionLoaded = true; OnPropertyChanged(nameof(IsSystemSectionLoaded)); }
+        if (ShowStorageSection && !_isStorageSectionLoaded) { _isStorageSectionLoaded = true; OnPropertyChanged(nameof(IsStorageSectionLoaded)); }
+        if (ShowAboutSection && !_isAboutSectionLoaded) { _isAboutSectionLoaded = true; OnPropertyChanged(nameof(IsAboutSectionLoaded)); }
+    }
+
     partial void OnSelectedCategoryIndexChanged(int value)
     {
+        LatchLoadedSections();
         OnPropertyChanged(nameof(ShowProfileSection));
         OnPropertyChanged(nameof(ShowAudioSection));
         OnPropertyChanged(nameof(ShowAppearanceSection));
@@ -2441,6 +2486,27 @@ public sealed partial class ProfileViewModel : BaseViewModel
         CalculateCacheSize();
     }
 
+    private static void ReplaceStringOptions(ObservableCollection<string> target, IReadOnlyList<string> items)
+    {
+        if (target.Count == items.Count)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (!string.Equals(target[i], items[i], StringComparison.Ordinal))
+                {
+                    target[i] = items[i];
+                }
+            }
+            return;
+        }
+
+        target.Clear();
+        for (int i = 0; i < items.Count; i++)
+        {
+            target.Add(items[i]);
+        }
+    }
+
     private void UpdateOptionCollections()
     {
         bool wasInitializing = _isInitializingSettings;
@@ -2448,135 +2514,137 @@ public sealed partial class ProfileViewModel : BaseViewModel
         try
         {
             int qIdx = SelectedQualityIndex;
-            QualityOptions.Clear();
-            QualityOptions.Add(Loc?["Settings_PreferredQuality_Lossless"] ?? (IsRussian ? "Lossless (FLAC) • Без потерь" : "Lossless (FLAC) • Uncompressed"));
-            QualityOptions.Add(Loc?["Settings_PreferredQuality_Aac"] ?? (IsRussian ? "AAC (192–256 кбит/с) • Рекомендуется" : "AAC (192–256 kbps) • Recommended"));
-            QualityOptions.Add(Loc?["Settings_PreferredQuality_Mp3"] ?? (IsRussian ? "MP3 (320 кбит/с) • Постоянный битрейт" : "MP3 (320 kbps) • Constant Bitrate"));
-            QualityOptions.Add(Loc?["Settings_PreferredQuality_High"] ?? (IsRussian ? "Наивысший HQ (MP3 / AAC)" : "Best HQ (MP3 / AAC)"));
-            QualityOptions.Add(Loc?["Settings_PreferredQuality_Low"] ?? (IsRussian ? "Экономия трафика (LQ, 64–128 кбит/с)" : "Data Saver (LQ, 64–128 kbps)"));
+            ReplaceStringOptions(QualityOptions, new[]
+            {
+                Loc?["Settings_PreferredQuality_Lossless"] ?? (IsRussian ? "Lossless (FLAC) • Без потерь" : "Lossless (FLAC) • Uncompressed"),
+                Loc?["Settings_PreferredQuality_Aac"] ?? (IsRussian ? "AAC (192–256 кбит/с) • Рекомендуется" : "AAC (192–256 kbps) • Recommended"),
+                Loc?["Settings_PreferredQuality_Mp3"] ?? (IsRussian ? "MP3 (320 кбит/с) • Постоянный битрейт" : "MP3 (320 kbps) • Constant Bitrate"),
+                Loc?["Settings_PreferredQuality_High"] ?? (IsRussian ? "Наивысший HQ (MP3 / AAC)" : "Best HQ (MP3 / AAC)"),
+                Loc?["Settings_PreferredQuality_Low"] ?? (IsRussian ? "Экономия трафика (LQ, 64–128 кбит/с)" : "Data Saver (LQ, 64–128 kbps)")
+            });
             SelectedQualityIndex = qIdx;
 
             RefreshThemeOptionsInternal();
 
             int bIdx = SelectedBackdropIndex;
-            BackdropOptions.Clear();
-            if (IsRussian)
-            {
-                BackdropOptions.Add("Mica (Стандартный)");
-                BackdropOptions.Add("Mica Alt (Глубокий)");
-                BackdropOptions.Add("Acrylic (Акрил / Размытие)");
-                BackdropOptions.Add("Сплошной (Без прозрачности)");
-            }
-            else
-            {
-                BackdropOptions.Add("Mica (Standard translucency)");
-                BackdropOptions.Add("Mica Alt (Deep backdrop)");
-                BackdropOptions.Add("Desktop Acrylic (Blur glass)");
-                BackdropOptions.Add("Solid Theme Background");
-            }
+            ReplaceStringOptions(BackdropOptions, IsRussian
+                ? new[]
+                {
+                    "Mica (Стандартный)",
+                    "Mica Alt (Глубокий)",
+                    "Acrylic (Акрил / Размытие)",
+                    "Сплошной (Без прозрачности)"
+                }
+                : new[]
+                {
+                    "Mica (Standard translucency)",
+                    "Mica Alt (Deep backdrop)",
+                    "Desktop Acrylic (Blur glass)",
+                    "Solid Theme Background"
+                });
             SelectedBackdropIndex = bIdx;
 
             int fIdx = SelectedFontIndex;
-            FontOptions.Clear();
-            if (IsRussian)
-            {
-                FontOptions.Add("Inter (Рекомендуемый, чёткий)");
-                FontOptions.Add("Segoe UI (Системный)");
-                FontOptions.Add("Yandex Sans (Фирменный)");
-            }
-            else
-            {
-                FontOptions.Add("Inter (Recommended, Crisp)");
-                FontOptions.Add("Segoe UI (System Default)");
-                FontOptions.Add("Yandex Sans (Signature)");
-            }
+            ReplaceStringOptions(FontOptions, IsRussian
+                ? new[]
+                {
+                    "Inter (Рекомендуемый, чёткий)",
+                    "Segoe UI (Системный)",
+                    "Yandex Sans (Фирменный)"
+                }
+                : new[]
+                {
+                    "Inter (Recommended, Crisp)",
+                    "Segoe UI (System Default)",
+                    "Yandex Sans (Signature)"
+                });
             SelectedFontIndex = fIdx;
 
             int cIdx = SelectedCacheLimitIndex;
-            CacheLimitOptions.Clear();
-            if (IsRussian)
-            {
-                CacheLimitOptions.Add("512 МБ");
-                CacheLimitOptions.Add("1 ГБ (Рекомендуется)");
-                CacheLimitOptions.Add("2 ГБ");
-                CacheLimitOptions.Add("4 ГБ");
-                CacheLimitOptions.Add("8 ГБ");
-                CacheLimitOptions.Add("16 ГБ");
-                CacheLimitOptions.Add("Без ограничений");
-            }
-            else
-            {
-                CacheLimitOptions.Add("512 MB");
-                CacheLimitOptions.Add("1 GB (Recommended)");
-                CacheLimitOptions.Add("2 GB");
-                CacheLimitOptions.Add("4 GB");
-                CacheLimitOptions.Add("8 GB");
-                CacheLimitOptions.Add("16 GB");
-                CacheLimitOptions.Add("Unlimited");
-            }
+            ReplaceStringOptions(CacheLimitOptions, IsRussian
+                ? new[]
+                {
+                    "512 МБ",
+                    "1 ГБ (Рекомендуется)",
+                    "2 ГБ",
+                    "4 ГБ",
+                    "8 ГБ",
+                    "16 ГБ",
+                    "Без ограничений"
+                }
+                : new[]
+                {
+                    "512 MB",
+                    "1 GB (Recommended)",
+                    "2 GB",
+                    "4 GB",
+                    "8 GB",
+                    "16 GB",
+                    "Unlimited"
+                });
             SelectedCacheLimitIndex = cIdx;
 
             int pIdx = SelectedGameOverlayPositionIndex;
-            GameOverlayPositionOptions.Clear();
-            if (IsRussian)
-            {
-                GameOverlayPositionOptions.Add("Сверху справа");
-                GameOverlayPositionOptions.Add("Сверху слева");
-                GameOverlayPositionOptions.Add("Снизу справа");
-                GameOverlayPositionOptions.Add("Снизу слева");
-                GameOverlayPositionOptions.Add("Сверху по центру");
-                GameOverlayPositionOptions.Add("Снизу по центру");
-                GameOverlayPositionOptions.Add("Слева по центру");
-                GameOverlayPositionOptions.Add("Справа по центру");
-            }
-            else
-            {
-                GameOverlayPositionOptions.Add("Top Right");
-                GameOverlayPositionOptions.Add("Top Left");
-                GameOverlayPositionOptions.Add("Bottom Right");
-                GameOverlayPositionOptions.Add("Bottom Left");
-                GameOverlayPositionOptions.Add("Top Center");
-                GameOverlayPositionOptions.Add("Bottom Center");
-                GameOverlayPositionOptions.Add("Middle Left");
-                GameOverlayPositionOptions.Add("Middle Right");
-            }
+            ReplaceStringOptions(GameOverlayPositionOptions, IsRussian
+                ? new[]
+                {
+                    "Сверху справа",
+                    "Сверху слева",
+                    "Снизу справа",
+                    "Снизу слева",
+                    "Сверху по центру",
+                    "Снизу по центру",
+                    "Слева по центру",
+                    "Справа по центру"
+                }
+                : new[]
+                {
+                    "Top Right",
+                    "Top Left",
+                    "Bottom Right",
+                    "Bottom Left",
+                    "Top Center",
+                    "Bottom Center",
+                    "Middle Left",
+                    "Middle Right"
+                });
             SelectedGameOverlayPositionIndex = pIdx;
             NotifyPositionProperties();
 
             int slopBehIdx = SloplessBehaviorIndex;
-            SloplessBehaviorOptions.Clear();
-            if (IsRussian)
-            {
-                SloplessBehaviorOptions.Add("Ставить дизлайк и пропускать (Рекомендуется)");
-                SloplessBehaviorOptions.Add("Ставить дизлайк, если нет лайка");
-                SloplessBehaviorOptions.Add("Просто пропускать");
-                SloplessBehaviorOptions.Add("Пропускать, если нет лайка");
-                SloplessBehaviorOptions.Add("Ничего не делать (только бейджи)");
-            }
-            else
-            {
-                SloplessBehaviorOptions.Add("Dislike and skip (Recommended)");
-                SloplessBehaviorOptions.Add("Dislike if not liked");
-                SloplessBehaviorOptions.Add("Just skip");
-                SloplessBehaviorOptions.Add("Skip if not liked");
-                SloplessBehaviorOptions.Add("Do nothing (badges only)");
-            }
+            ReplaceStringOptions(SloplessBehaviorOptions, IsRussian
+                ? new[]
+                {
+                    "Ставить дизлайк и пропускать (Рекомендуется)",
+                    "Ставить дизлайк, если нет лайка",
+                    "Просто пропускать",
+                    "Пропускать, если нет лайка",
+                    "Ничего не делать (только бейджи)"
+                }
+                : new[]
+                {
+                    "Dislike and skip (Recommended)",
+                    "Dislike if not liked",
+                    "Just skip",
+                    "Skip if not liked",
+                    "Do nothing (badges only)"
+                });
             SloplessBehaviorIndex = slopBehIdx;
 
             int slopModeIdx = SloplessDetectionModeIndex;
-            SloplessDetectionModeOptions.Clear();
-            if (IsRussian)
-            {
-                SloplessDetectionModeOptions.Add("Баланс (Трек или артист > порога)");
-                SloplessDetectionModeOptions.Add("Строгий (Любой след ИИ у артиста)");
-                SloplessDetectionModeOptions.Add("Только по оценке трека");
-            }
-            else
-            {
-                SloplessDetectionModeOptions.Add("Balanced (Track score or artist ratio)");
-                SloplessDetectionModeOptions.Add("Paranoid (Any artist AI track)");
-                SloplessDetectionModeOptions.Add("Track AI score only");
-            }
+            ReplaceStringOptions(SloplessDetectionModeOptions, IsRussian
+                ? new[]
+                {
+                    "Баланс (Трек или артист > порога)",
+                    "Строгий (Любой след ИИ у артиста)",
+                    "Только по оценке трека"
+                }
+                : new[]
+                {
+                    "Balanced (Track score or artist ratio)",
+                    "Paranoid (Any artist AI track)",
+                    "Track AI score only"
+                });
             SloplessDetectionModeIndex = slopModeIdx;
         }
         finally

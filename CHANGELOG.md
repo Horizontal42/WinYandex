@@ -3,6 +3,14 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.1] — 2026-12-31
+
+### Fixes & Stability
+* **Settings Crash & Stutter Fix**: fixed a `NullReferenceException` (`0xc000027b`) crash and lag when switching settings categories and changing language by keeping lazy-loaded `ProfilePage` sections materialized via `Visibility` instead of tearing down `TwoWay` `x:Load` controls, updating `ComboBox` option lists in-place, and stopping `x:Bind` tracking on page unload.
+* **Dynamic API Language**: `YandexMusicService` now sends `Accept-Language` dynamically (`en` / `ru`) based on the active UI language instead of hardcoding `ru`, and Explore reloads automatically when switching language.
+* **Updater Hotfix Tag Support**: `UpdateService` now properly parses and compares post-release hotfix versions (`-hotfix`, `-hotfix.2`, `-fix`, `-hf`) as well as SemVer pre-release suffixes (`-alpha`, `-beta`, `-rc`).
+
+---
 ## [1.1.0] — 2026-12-31
 
 ### Audio & Playback

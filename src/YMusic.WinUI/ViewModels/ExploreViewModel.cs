@@ -178,6 +178,11 @@ public sealed partial class ExploreViewModel : BaseViewModel
         {
             DetailTypeBadge = Loc?.CurrentLanguage == "en" ? "ALBUM" : "АЛЬБОМ";
         }
+
+        if (HasLoaded)
+        {
+            _ = LoadExploreDataAsync();
+        }
     }
 
     [ObservableProperty]

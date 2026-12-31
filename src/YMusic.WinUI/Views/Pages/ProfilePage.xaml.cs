@@ -23,6 +23,7 @@ public sealed partial class ProfilePage : Page
     public ProfilePage()
     {
         ViewModel = App.GetService<ProfileViewModel>();
+        ViewModel.ResetLoadedSections();
         DataContext = ViewModel;
         InitializeComponent();
 
@@ -39,6 +40,7 @@ public sealed partial class ProfilePage : Page
         {
             _categoryTransitionStoryboard?.Stop();
             _categoryTransitionStoryboard = null;
+            try { Bindings.StopTracking(); } catch { }
         };
     }
 

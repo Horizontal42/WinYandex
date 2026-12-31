@@ -728,56 +728,9 @@ public sealed class UpdateService : IUpdateService
 
     #endregion
 
-    private static bool IsNewerVersion(string latestStr, string currentStr)
+    public static bool IsNewerVersion(string latestStr, string currentStr)
     {
-        if (string.IsNullOrWhiteSpace(latestStr)) return false;
-
-        try
-        {
-            var latestVer = ParseSmartVersion(latestStr);
-            var currentVer = ParseSmartVersion(currentStr);
-            return latestVer > currentVer;
-        }
-        catch
-        {
-            return !string.Equals(latestStr, currentStr, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    private static Version ParseSmartVersion(string ver)
-    {
-        string clean = ver.Trim().TrimStart('v', 'V');
-        int dashIdx = clean.IndexOf('-');
-        if (dashIdx > 0) clean = clean.Substring(0, dashIdx);
-
-        var parts = clean.Split('.');
-        int major = parts.Length > 0 && int.TryParse(parts[0], out int maj) ? maj : 0;
-        int minor = parts.Length > 1 && int.TryParse(parts[1], out int min) ? min : 0;
-        int patch = 0;
-        int sub = 0;
-
-        if (parts.Length > 2 && int.TryParse(parts[2], out int p))
-        {
-            if (major == 0 && minor == 9 && p >= 50 && p <= 99)
-            {
-                patch = p / 10;
-                sub = p % 10;
-                if (parts.Length > 3 && int.TryParse(parts[3], out int s))
-                {
-                    sub = sub * 10 + s;
-                }
-            }
-            else
-            {
-                patch = p;
-                if (parts.Length > 3 && int.TryParse(parts[3], out int s))
-                {
-                    sub = s;
-                }
-            }
-        }
-
-        return new Version(major, minor, patch, sub);
+        return AppVersionComparer.IsNewerVersion(latestStr, currentStr);
     }
 
     public static string ExtractReleaseNotesFromChangelog(string changelog, string version)

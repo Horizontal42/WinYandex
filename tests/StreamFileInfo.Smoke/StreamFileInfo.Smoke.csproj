@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/YMusic.WinUI/Services/AppVersionComparer.cs" Link="AppVersionComparer.cs" />
     <Compile Include="../../src/YMusic.WinUI/Services/AudioGain.cs" Link="AudioGain.cs" />
     <Compile Include="../../src/YMusic.WinUI/Services/StreamDecryptor.cs" Link="StreamDecryptor.cs" />
     <Compile Include="../../src/YMusic.WinUI/Services/StreamFileInfo.cs" Link="StreamFileInfo.cs" />

@@ -173,6 +173,23 @@ Check(Enumerable.Range(0, 101).All(i =>
 }), "No correlated peak boost during overlap");
 Check(new StreamAudioQuality { IsReplacement = true, IsLocalFile = true }.BadgeText == "FILE", "Local replacement badge");
 Check(new StreamAudioQuality { IsReplacement = true }.BadgeText == "WEB", "Network replacement badge");
+
+// AppVersionComparer checks (SemVer, legacy 0.9.xx, and post-release -hotfix suffixes)
+Check(AppVersionComparer.IsNewerVersion("1.1.0-hotfix", "1.1.0"), "Hotfix newer than base release");
+Check(!AppVersionComparer.IsNewerVersion("1.1.0", "1.1.0-hotfix"), "Base release not newer than its hotfix");
+Check(!AppVersionComparer.IsNewerVersion("1.1.0-hotfix", "1.1.0-hotfix"), "Same hotfix not newer");
+Check(AppVersionComparer.IsNewerVersion("1.1.0-hotfix.2", "1.1.0-hotfix"), "Hotfix.2 newer than hotfix");
+Check(AppVersionComparer.IsNewerVersion("1.1.0-hotfix2", "1.1.0-hotfix"), "Hotfix2 newer than hotfix");
+Check(AppVersionComparer.IsNewerVersion("1.1.0-hotfix.10", "1.1.0-hotfix.2"), "Hotfix numeric ordering (10 > 2)");
+Check(AppVersionComparer.IsNewerVersion("1.1.1", "1.1.0-hotfix"), "Next patch newer than previous hotfix");
+Check(!AppVersionComparer.IsNewerVersion("1.1.0-hotfix", "1.1.1"), "Previous hotfix not newer than next patch");
+Check(AppVersionComparer.IsNewerVersion("1.2.0", "1.2.0-rc.1"), "Stable release newer than RC");
+Check(AppVersionComparer.IsNewerVersion("1.2.0-rc.2", "1.2.0-rc.1"), "RC.2 newer than RC.1");
+Check(AppVersionComparer.IsNewerVersion("1.2.0-beta.1", "1.2.0-alpha.2"), "Beta newer than alpha");
+Check(AppVersionComparer.IsNewerVersion("v1.1.1-hotfix+abc123", "1.1.1"), "Hotfix with build metadata newer than base");
+Check(AppVersionComparer.IsNewerVersion("1.0.0", "0.9.99"), "1.0.0 newer than legacy 0.9.99");
+Check(AppVersionComparer.IsNewerVersion("0.9.99", "0.9.95"), "Legacy 0.9.99 newer than 0.9.95");
+
 Console.WriteLine($"Passed {checks} checks.");
 
 sealed class ChunkedReadStream(byte[] data, int[] pattern) : Stream
