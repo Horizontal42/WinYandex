@@ -1153,9 +1153,9 @@ public sealed class FckCensorService : IFckCensorService, IDisposable
             {
                 _localTracks.Remove(cleanId);
                 SaveLocalTracks();
-                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                if (!string.IsNullOrEmpty(path))
                 {
-                    try { File.Delete(path); } catch { }
+                    TryDeleteManagedFile(path);
                 }
             }
 

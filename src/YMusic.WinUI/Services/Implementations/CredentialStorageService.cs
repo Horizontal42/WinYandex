@@ -456,7 +456,11 @@ public sealed class CredentialStorageService : ICredentialStorageService
             }
             finally
             {
-                Marshal.FreeHGlobal(pBlob);
+                if (pBlob != IntPtr.Zero)
+                {
+                    for (int i = 0; i < bytes.Length; i++) Marshal.WriteByte(pBlob, i, 0);
+                    Marshal.FreeHGlobal(pBlob);
+                }
             }
         }
         catch { }
