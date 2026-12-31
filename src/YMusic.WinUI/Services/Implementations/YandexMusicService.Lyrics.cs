@@ -13,6 +13,13 @@ namespace YMusic.WinUI.Services.Implementations;
 
 public sealed partial class YandexMusicService
 {
+    private List<LyricLine> CacheLyrics(string cleanTrackId, List<LyricLine> lines)
+    {
+        TrimCacheIfNeeded(_lyricsCache, MaxCacheEntries);
+        _lyricsCache[cleanTrackId] = lines;
+        return lines;
+    }
+
     public async Task<List<LyricLine>> GetTrackLyricsAsync(
         string trackId,
         string? title = null,
@@ -45,14 +52,12 @@ public sealed partial class YandexMusicService
                 var (fckSynced, fckPlain, fckInst) = await FetchFromLrclibAsync(title, artist, durationSeconds, cancellationToken).ConfigureAwait(false);
                 if (fckInst)
                 {
-                    _lyricsCache[cleanTrackId] = new List<LyricLine>();
-                    return new List<LyricLine>();
+                    return CacheLyrics(cleanTrackId, new List<LyricLine>());
                 }
                 var fckLines = fckSynced ?? fckPlain;
                 if (fckLines != null && fckLines.Count > 0)
                 {
-                    _lyricsCache[cleanTrackId] = fckLines;
-                    return fckLines;
+                    return CacheLyrics(cleanTrackId, fckLines);
                 }
             }
             catch (Exception ex)
@@ -73,14 +78,12 @@ public sealed partial class YandexMusicService
         // Check if Yandex already gave synchronized lyrics (with timestamps)
         if (signedLyrics != null && signedLyrics.Count > 0 && signedLyrics.Any(l => l.HasTimestamp && l.Timestamp > TimeSpan.Zero))
         {
-            _lyricsCache[cleanTrackId] = signedLyrics;
-            return signedLyrics;
+            return CacheLyrics(cleanTrackId, signedLyrics);
         }
 
         if (supplementLyrics != null && supplementLyrics.Count > 0 && supplementLyrics.Any(l => l.HasTimestamp && l.Timestamp > TimeSpan.Zero))
         {
-            _lyricsCache[cleanTrackId] = supplementLyrics;
-            return supplementLyrics;
+            return CacheLyrics(cleanTrackId, supplementLyrics);
         }
 
         // Keep best plain lyrics from Yandex if available
@@ -91,9 +94,7 @@ public sealed partial class YandexMusicService
         // If the track title itself indicates an instrumental, do not query external fuzzy sources (prevents matching vocal lyrics)
         if (isTitleInstrumental)
         {
-            var res = fallbackPlainLyrics ?? new List<LyricLine>();
-            _lyricsCache[cleanTrackId] = res;
-            return res;
+            return CacheLyrics(cleanTrackId, fallbackPlainLyrics ?? new List<LyricLine>());
         }
 
         // 2. Query LRCLIB for synchronized (or fallback plain) lyrics
@@ -105,15 +106,12 @@ public sealed partial class YandexMusicService
                 var (lrclibSynced, lrclibPlain, lrclibInst) = await FetchFromLrclibAsync(title, artist, durationSeconds, cancellationToken).ConfigureAwait(false);
                 if (lrclibInst)
                 {
-                    var res = fallbackPlainLyrics ?? new List<LyricLine>();
-                    _lyricsCache[cleanTrackId] = res;
-                    return res;
+                    return CacheLyrics(cleanTrackId, fallbackPlainLyrics ?? new List<LyricLine>());
                 }
 
                 if (lrclibSynced != null && lrclibSynced.Count > 0)
                 {
-                    _lyricsCache[cleanTrackId] = lrclibSynced;
-                    return lrclibSynced;
+                    return CacheLyrics(cleanTrackId, lrclibSynced);
                 }
                 lrclibPlainFallback = lrclibPlain;
             }
@@ -126,14 +124,12 @@ public sealed partial class YandexMusicService
         // 3. Fallback to plain text lyrics: Yandex first, then LRCLIB plain
         if (fallbackPlainLyrics != null && fallbackPlainLyrics.Count > 0)
         {
-            _lyricsCache[cleanTrackId] = fallbackPlainLyrics;
-            return fallbackPlainLyrics;
+            return CacheLyrics(cleanTrackId, fallbackPlainLyrics);
         }
 
         if (lrclibPlainFallback != null && lrclibPlainFallback.Count > 0)
         {
-            _lyricsCache[cleanTrackId] = lrclibPlainFallback;
-            return lrclibPlainFallback;
+            return CacheLyrics(cleanTrackId, lrclibPlainFallback);
         }
 
         // 4. Fallback to Genius if neither Yandex nor LRCLIB had lyrics (requires non-empty artist to prevent hallucinations)
@@ -144,13 +140,11 @@ public sealed partial class YandexMusicService
                 var (geniusLines, isGeniusInst) = await FetchFromGeniusAsync(title, artist, durationSeconds, cancellationToken).ConfigureAwait(false);
                 if (isGeniusInst)
                 {
-                    _lyricsCache[cleanTrackId] = new List<LyricLine>();
-                    return new List<LyricLine>();
+                    return CacheLyrics(cleanTrackId, new List<LyricLine>());
                 }
                 if (geniusLines != null && geniusLines.Count > 0)
                 {
-                    _lyricsCache[cleanTrackId] = geniusLines;
-                    return geniusLines;
+                    return CacheLyrics(cleanTrackId, geniusLines);
                 }
             }
             catch (Exception ex)
@@ -532,6 +526,7 @@ public sealed partial class YandexMusicService
             var (rawGenius, isInst) = await FetchRawGeniusLyricsAsync(title, artist, cancellationToken).ConfigureAwait(false);
             if (isInst || string.IsNullOrWhiteSpace(rawGenius))
             {
+                TrimCacheIfNeeded(_geniusSectionsCache, MaxCacheEntries);
                 _geniusSectionsCache[cleanTrackId] = null;
                 return false;
             }
@@ -539,17 +534,12 @@ public sealed partial class YandexMusicService
             blocks = ParseGeniusSections(rawGenius);
             if (!blocks.Any(b => !string.IsNullOrWhiteSpace(b.SingerName) || !string.IsNullOrWhiteSpace(b.SectionLabel)))
             {
+                TrimCacheIfNeeded(_geniusSectionsCache, MaxCacheEntries);
                 _geniusSectionsCache[cleanTrackId] = null;
                 return false;
             }
 
-            if (_geniusSectionsCache.Count > 200)
-            {
-                foreach (var k in _geniusSectionsCache.Keys.Take(100))
-                {
-                    _geniusSectionsCache.TryRemove(k, out _);
-                }
-            }
+            TrimCacheIfNeeded(_geniusSectionsCache, MaxCacheEntries);
             _geniusSectionsCache[cleanTrackId] = blocks;
         }
 

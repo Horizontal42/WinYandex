@@ -218,6 +218,9 @@ public sealed partial class ArtistViewModel : BaseViewModel
         OnPropertyChanged(nameof(AboutArtistTitle));
         OnPropertyChanged(nameof(EmptyStateText));
         OnPropertyChanged(nameof(FckCensorTooltip));
+        foreach (var t in PopularTracks) t.RefreshLocalizedProperties();
+        foreach (var t in DisplayCollectionTracks) t.RefreshLocalizedProperties();
+        foreach (var a in DisplayAlbums) a.RefreshLocalizedProperties();
         if (_lastMonthListeners != null)
         {
             FormattedListeners = ArtistStats.FormatListeners(_lastMonthListeners, Loc?.CurrentLanguage == "en");
@@ -801,6 +804,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
     [RelayCommand]
     public void GoBack()
     {
+        if (_navigationService.GoBack()) return;
         string? targetTag = PreviousPageTag;
         PreviousPageTag = null;
 

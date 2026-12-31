@@ -9,6 +9,8 @@ namespace YMusic.WinUI.Views.Controls;
 
 public sealed partial class PlayerBarControl : UserControl
 {
+    private void Like_Click(object sender, RoutedEventArgs e) => Helpers.PlayerAnimations.PulseLike(sender);
+
     public PlayerBarViewModel ViewModel { get; }
 
     private static readonly Windows.UI.ViewManagement.UISettings UiSettings = new();
@@ -51,8 +53,10 @@ public sealed partial class PlayerBarControl : UserControl
     private void UpdateResponsiveLayout(double width)
     {
         if (width <= 0) return;
-        bool narrow = width < 960;
-        double leftWidth = narrow ? 220 : 320;
+        bool narrow = width < 1000;
+        PlayerExtras.Spacing = width < 860 ? 4 : 8;
+        VolumeSlider.Visibility = width < 800 ? Visibility.Collapsed : Visibility.Visible;
+        double leftWidth = width < 720 ? 176 : narrow ? 220 : 320;
         if (Math.Abs(LeftTrackColumn.Width.Value - leftWidth) > 0.5)
         {
             LeftTrackColumn.Width = new GridLength(leftWidth);

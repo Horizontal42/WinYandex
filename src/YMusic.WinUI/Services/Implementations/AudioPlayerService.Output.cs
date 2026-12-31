@@ -1,4 +1,5 @@
 #nullable enable
+using Windows.Devices.Enumeration;
 using Windows.Media.Audio;
 using Windows.Media.Devices;
 using Windows.Media.Render;
@@ -33,9 +34,71 @@ public sealed partial class AudioPlayerService
         AudioDiagnosticsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public double PlaybackRate
+    {
+        get => _settingsService.PlaybackRate;
+        set => _settingsService.PlaybackRate = value;
+    }
+
+    private void ApplyPlaybackRate()
+    {
+        if (_isDisposed) return;
+        var rate = PlaybackRate;
+        if (_currentInputNode is { } current) current.PlaybackSpeedFactor = rate;
+        if (_fadingOutNode is { } outgoing) outgoing.PlaybackSpeedFactor = rate;
+        if (_mediaPlayer.Source != null) _mediaPlayer.PlaybackSession.PlaybackRate = rate;
+    }
+
+    public async Task<IReadOnlyList<DeviceInformation>> GetAudioOutputDevicesAsync()
+    {
+        var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
+        return devices.Where(d => d.IsEnabled).OrderBy(d => d.Name).ToArray();
+    }
+
+    private bool _pausedOutputChanged;
+    private DeviceWatcher? _outputWatcher;
+    private volatile string? _activeDeviceId;
+
+    private void WatchOutputDevices()
+    {
+        try
+        {
+            _outputWatcher = DeviceInformation.CreateWatcher(MediaDevice.GetAudioRenderSelector());
+            _outputWatcher.Added += OnDeviceAdded;
+            _outputWatcher.Removed += OnDeviceRemoved;
+            _outputWatcher.Start();
+        }
+        catch (Exception ex) { RecordAudioError(ex.GetType().Name); }
+    }
+
+    private void StopWatchingOutputDevices()
+    {
+        if (_outputWatcher is not { } watcher) return;
+        _outputWatcher = null;
+        watcher.Added -= OnDeviceAdded;
+        watcher.Removed -= OnDeviceRemoved;
+        if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+        {
+            try { watcher.Stop(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+    }
+
+    private void OnDeviceAdded(DeviceWatcher watcher, DeviceInformation device)
+    {
+        if (!_isDisposed && watcher.Status == DeviceWatcherStatus.EnumerationCompleted &&
+            device.Id == _settingsService.PreferredAudioOutputDeviceId)
+            _ = RecoverOutputAsync();
+    }
+
+    private void OnDeviceRemoved(DeviceWatcher watcher, DeviceInformationUpdate device)
+    {
+        if (!_isDisposed && device.Id == _settingsService.PreferredAudioOutputDeviceId)
+            _ = RecoverOutputAsync();
+    }
+
     private void OnOutputChanged(object sender, DefaultAudioRenderDeviceChangedEventArgs args)
     {
-        if (args.Role == AudioDeviceRole.Default && !_isDisposed)
+        if (args.Role == AudioDeviceRole.Default && !_isDisposed && _activeDeviceId == null)
             _ = RecoverOutputAsync();
     }
 
@@ -56,7 +119,10 @@ public sealed partial class AudioPlayerService
             {
                 await Task.Delay(delay).ConfigureAwait(false);
                 if (_isDisposed || version != _outputVersion) return;
-                if (await InitializeAudioGraphAsync().ConfigureAwait(false)) return;
+                while (HasPendingLoad && !_isDisposed && version == _outputVersion)
+                    await Task.Delay(100).ConfigureAwait(false);
+                if (_isDisposed || version != _outputVersion) return;
+                if (await InitializeAudioGraphAsync(version).ConfigureAwait(false)) return;
             }
         }
         finally
@@ -65,15 +131,48 @@ public sealed partial class AudioPlayerService
         }
     }
 
-    private async Task<bool> InitializeAudioGraphAsync()
+    private async Task<bool> InitializeAudioGraphAsync(int version = 0)
     {
+        var preferredId = _settingsService.PreferredAudioOutputDeviceId;
+        if (!string.IsNullOrEmpty(preferredId))
+        {
+            try
+            {
+                var devices = await GetAudioOutputDevicesAsync().ConfigureAwait(false);
+                var preferred = devices.FirstOrDefault(d => d.Id == preferredId);
+                if (preferred != null && await TryCreateGraphAsync(preferred, version).ConfigureAwait(false))
+                    return true;
+            }
+            catch (Exception ex) { RecordAudioError(ex.GetType().Name); }
+        }
+        // Keep the preference so a later device arrival can restore it.
+        return await TryCreateGraphAsync(null, version).ConfigureAwait(false);
+    }
+
+    private async Task DisposeOutputLockAsync()
+    {
+        // Queue behind graph creation, including a request already waiting to enter.
         await _outputLock.WaitAsync().ConfigureAwait(false);
+        _outputLock.Dispose();
+    }
+
+    private async Task<bool> TryCreateGraphAsync(DeviceInformation? device, int version)
+    {
+        Task entry;
+        lock (_outputLock)
+        {
+            if (_isDisposed || version != _outputVersion) return false;
+            entry = _outputLock.WaitAsync();
+        }
+        await entry.ConfigureAwait(false);
         bool lockHeld = true;
         AudioGraph? candidate = null;
         try
         {
-            if (_isDisposed) return false;
-            var result = await AudioGraph.CreateAsync(new AudioGraphSettings(AudioRenderCategory.Media));
+            if (_isDisposed || version != _outputVersion) return false;
+            var settings = new AudioGraphSettings(AudioRenderCategory.Media) { MaxPlaybackSpeedFactor = 2.0 };
+            if (device != null) settings.PrimaryRenderDevice = device;
+            var result = await AudioGraph.CreateAsync(settings);
             if (result.Status != AudioGraphCreationStatus.Success)
             {
                 RecordAudioError(result.Status.ToString());
@@ -86,7 +185,9 @@ public sealed partial class AudioPlayerService
                 RecordAudioError(output.Status.ToString());
                 return false;
             }
-            if (_isDisposed || (_audioGraph != null && HasPendingLoad)) return false;
+            if (_isDisposed || version != _outputVersion || (_audioGraph != null && HasPendingLoad)) return false;
+            if (device != null || _activeDeviceId != null) _mediaPlayer.AudioDevice = device;
+            _activeDeviceId = device?.Id;
             var oldGraph = _audioGraph;
             var oldNode = _currentInputNode;
             var track = _currentTrack;
@@ -99,6 +200,7 @@ public sealed partial class AudioPlayerService
                 catch { _restoredPosition = _lastKnownPosition; }
                 try { oldNode.MediaSourceCompleted -= OnInputNodeMediaCompleted; } catch { }
                 _currentInputNode = null;
+                _pausedOutputChanged = !resume;
                 _positionTimer.Stop();
             }
 
@@ -110,8 +212,12 @@ public sealed partial class AudioPlayerService
             {
                 try { oldGraph.UnrecoverableErrorOccurred -= OnGraphFailure; } catch { }
                 try { oldGraph.Dispose(); } catch { }
+                if (oldNode != null)
+                {
+                    try { Interlocked.Exchange(ref _currentMediaSource, null)?.Dispose(); } catch { }
+                }
             }
-            _deviceOutput.OutgoingGain = _isMuted ? 0 : _volume / 100;
+            _deviceOutput.OutgoingGain = OutputGain;
             try
             {
                 _eq1 = new EqualizerEffectDefinition(_audioGraph);
@@ -126,11 +232,9 @@ public sealed partial class AudioPlayerService
             if (resume && track != null && request == _playRequestId && !_isDisposed)
             {
                 _isPlaying = false;
-                candidate?.Dispose();
-                candidate = null;
                 lockHeld = false;
                 _outputLock.Release();
-                await LoadAndPlayTrackAsync(track, _restoredPosition).ConfigureAwait(false);
+                await LoadAndPlayTrackAsync(track, _restoredPosition, restoringOutput: true).ConfigureAwait(false);
             }
             return true;
         }
@@ -181,7 +285,7 @@ public sealed partial class AudioPlayerService
                 if (_isDisposed || version != _gainVersion || _isCrossfading ||
                     !ReferenceEquals(track, _currentTrack) || !ReferenceEquals(node, _currentInputNode)) return;
                 double target = node != null ? _currentTrackNormalizationGain :
-                    Math.Clamp(_volume / 100 * _currentTrackNormalizationGain, 0, 1);
+                    MediaGain;
                 double gain = from + (target - from) * step / 16;
                 if (node != null) node.OutgoingGain = gain;
                 else _mediaPlayer.Volume = gain;

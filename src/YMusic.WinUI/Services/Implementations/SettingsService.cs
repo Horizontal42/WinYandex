@@ -66,6 +66,45 @@ public sealed class SettingsService : ISettingsService
         }
     }
 
+    public string PreferredAudioOutputDeviceId
+    {
+        get => _settings.PreferredAudioOutputDeviceId;
+        set
+        {
+            var normalized = value ?? string.Empty;
+            if (_settings.PreferredAudioOutputDeviceId == normalized) return;
+            _settings.PreferredAudioOutputDeviceId = normalized;
+            Save();
+            NotifyChanged(nameof(PreferredAudioOutputDeviceId));
+        }
+    }
+
+    public double PlaybackRate
+    {
+        get => _settings.PlaybackRate;
+        set
+        {
+            var normalized = double.IsFinite(value) ? Math.Clamp(Math.Round(value * 20) / 20, 0.5, 2.0) : 1.0;
+            if (_settings.PlaybackRate == normalized) return;
+            _settings.PlaybackRate = normalized;
+            Save();
+            NotifyChanged(nameof(PlaybackRate));
+        }
+    }
+
+    public double LyricsFontScale
+    {
+        get => _settings.LyricsFontScale;
+        set
+        {
+            var normalized = double.IsFinite(value) ? Math.Clamp(Math.Round(value, 1), 0.8, 1.4) : 1.0;
+            if (_settings.LyricsFontScale == normalized) return;
+            _settings.LyricsFontScale = normalized;
+            Save();
+            NotifyChanged(nameof(LyricsFontScale));
+        }
+    }
+
     public bool GaplessPreloadEnabled
     {
         get => _settings.GaplessPreloadEnabled;
@@ -630,6 +669,78 @@ public sealed class SettingsService : ISettingsService
         }
     }
 
+    public int WindowWidth
+    {
+        get => _settings.WindowWidth;
+        set
+        {
+            if (_settings.WindowWidth == value) return;
+            _settings.WindowWidth = value;
+            Save();
+            NotifyChanged(nameof(WindowWidth));
+        }
+    }
+
+    public int WindowHeight
+    {
+        get => _settings.WindowHeight;
+        set
+        {
+            if (_settings.WindowHeight == value) return;
+            _settings.WindowHeight = value;
+            Save();
+            NotifyChanged(nameof(WindowHeight));
+        }
+    }
+
+    public int WindowX
+    {
+        get => _settings.WindowX;
+        set
+        {
+            if (_settings.WindowX == value) return;
+            _settings.WindowX = value;
+            Save();
+            NotifyChanged(nameof(WindowX));
+        }
+    }
+
+    public int WindowY
+    {
+        get => _settings.WindowY;
+        set
+        {
+            if (_settings.WindowY == value) return;
+            _settings.WindowY = value;
+            Save();
+            NotifyChanged(nameof(WindowY));
+        }
+    }
+
+    public bool IsWindowMaximized
+    {
+        get => _settings.IsWindowMaximized;
+        set
+        {
+            if (_settings.IsWindowMaximized == value) return;
+            _settings.IsWindowMaximized = value;
+            Save();
+            NotifyChanged(nameof(IsWindowMaximized));
+        }
+    }
+
+    public bool ShowQueueButton
+    {
+        get => _settings.ShowQueueButton;
+        set
+        {
+            if (_settings.ShowQueueButton == value) return;
+            _settings.ShowQueueButton = value;
+            Save();
+            NotifyChanged(nameof(ShowQueueButton));
+        }
+    }
+
     public bool ShowLyricsButton
     {
         get => _settings.ShowLyricsButton;
@@ -755,6 +866,9 @@ public sealed class SettingsService : ISettingsService
                     if (loaded != null)
                     {
                         _settings = loaded;
+                        PreferredAudioOutputDeviceId = loaded.PreferredAudioOutputDeviceId;
+                        PlaybackRate = loaded.PlaybackRate;
+                        LyricsFontScale = loaded.LyricsFontScale;
                         if (string.IsNullOrEmpty(_settings.AppFont))
                         {
                             _settings.AppFont = "Inter";

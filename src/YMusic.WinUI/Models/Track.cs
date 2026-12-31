@@ -168,6 +168,11 @@ public sealed partial class Track : ObservableObject
         }
     }
 
+    private YMusic.WinUI.Services.Interfaces.TrackSpoof? _activeSpoof;
+
+    [JsonIgnore]
+    public bool IsVirtual => _activeSpoof?.IsVirtual ?? false;
+
     public void RefreshReplacedStatus()
     {
         if (IsTrackReplacedChecker != null && !string.IsNullOrWhiteSpace(_id))
@@ -175,20 +180,29 @@ public sealed partial class Track : ObservableObject
             IsReplaced = IsTrackReplacedChecker(_id);
         }
 
-        if (TrackSpoofGetter != null && !string.IsNullOrWhiteSpace(_id))
+        var prevSpoof = _activeSpoof;
+        _activeSpoof = (TrackSpoofGetter != null && !string.IsNullOrWhiteSpace(_id))
+            ? TrackSpoofGetter(_id)
+            : null;
+
+        if (!ReferenceEquals(prevSpoof, _activeSpoof) || _activeSpoof != null || prevSpoof != null)
         {
-            var spoof = TrackSpoofGetter(_id);
-            if (spoof != null)
-            {
-                if (!string.IsNullOrWhiteSpace(spoof.Title) && Title != spoof.Title)
-                {
-                    Title = spoof.Title;
-                }
-                if (!string.IsNullOrWhiteSpace(spoof.CoverUri) && CoverUri != spoof.CoverUri)
-                {
-                    CoverUri = spoof.CoverUri;
-                }
-            }
+            _cachedArtistNames = null;
+            OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(Version));
+            OnPropertyChanged(nameof(FullTitle));
+            OnPropertyChanged(nameof(DurationMs));
+            OnPropertyChanged(nameof(Duration));
+            OnPropertyChanged(nameof(FormattedDuration));
+            OnPropertyChanged(nameof(Artists));
+            OnPropertyChanged(nameof(ArtistNames));
+            OnPropertyChanged(nameof(Albums));
+            OnPropertyChanged(nameof(AlbumTitle));
+            OnPropertyChanged(nameof(CoverUri));
+            OnPropertyChanged(nameof(CoverUrl));
+            OnPropertyChanged(nameof(HdCoverUrl));
+            OnPropertyChanged(nameof(ThumbnailUrl));
+            OnPropertyChanged(nameof(IsVirtual));
         }
     }
 
@@ -205,7 +219,7 @@ public sealed partial class Track : ObservableObject
     [JsonPropertyName("title")]
     public string Title
     {
-        get => _title;
+        get => !string.IsNullOrWhiteSpace(_activeSpoof?.Title) ? _activeSpoof.Title : _title;
         set
         {
             if (_title != value)
@@ -217,8 +231,22 @@ public sealed partial class Track : ObservableObject
         }
     }
 
+    private string? _version;
+
     [JsonPropertyName("version")]
-    public string? Version { get; set; }
+    public string? Version
+    {
+        get => !string.IsNullOrWhiteSpace(_activeSpoof?.Version) ? _activeSpoof.Version : _version;
+        set
+        {
+            if (_version != value)
+            {
+                _version = value;
+                OnPropertyChanged(nameof(Version));
+                OnPropertyChanged(nameof(FullTitle));
+            }
+        }
+    }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }
@@ -252,11 +280,23 @@ public sealed partial class Track : ObservableObject
     [JsonIgnore]
     public bool HasLyricsOnYandex => LyricsAvailable || (LyricsInfo != null && (LyricsInfo.HasAvailableTextLyrics || LyricsInfo.HasAvailableSyncLyrics));
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Duration))]
-    [NotifyPropertyChangedFor(nameof(FormattedDuration))]
-    [property: JsonPropertyName("durationMs")]
     private long _durationMs;
+
+    [JsonPropertyName("durationMs")]
+    public long DurationMs
+    {
+        get => (_activeSpoof?.DurationMs is > 0) ? _activeSpoof.DurationMs.Value : _durationMs;
+        set
+        {
+            if (_durationMs != value)
+            {
+                _durationMs = value;
+                OnPropertyChanged(nameof(DurationMs));
+                OnPropertyChanged(nameof(Duration));
+                OnPropertyChanged(nameof(FormattedDuration));
+            }
+        }
+    }
 
     private List<Artist> _artists = new();
     private string? _cachedArtistNames;
@@ -264,28 +304,62 @@ public sealed partial class Track : ObservableObject
     [JsonPropertyName("artists")]
     public List<Artist> Artists
     {
-        get => _artists;
+        get => (_activeSpoof?.Artists is { Count: > 0 }) ? _activeSpoof.Artists : _artists;
         set
         {
             _artists = value ?? new();
             _cachedArtistNames = null;
+            OnPropertyChanged(nameof(Artists));
+            OnPropertyChanged(nameof(ArtistNames));
         }
     }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AlbumTitle))]
-    [NotifyPropertyChangedFor(nameof(CoverUrl))]
-    [NotifyPropertyChangedFor(nameof(HdCoverUrl))]
-    [NotifyPropertyChangedFor(nameof(ThumbnailUrl))]
-    [property: JsonPropertyName("albums")]
     private List<Album> _albums = new();
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CoverUrl))]
-    [NotifyPropertyChangedFor(nameof(HdCoverUrl))]
-    [NotifyPropertyChangedFor(nameof(ThumbnailUrl))]
-    [property: JsonPropertyName("coverUri")]
+    [JsonPropertyName("albums")]
+    public List<Album> Albums
+    {
+        get
+        {
+            if (_activeSpoof?.Albums is { Count: > 0 })
+            {
+                return _activeSpoof.Albums;
+            }
+            if (_albums.Count == 0 && _activeSpoof?.AlbumIds is { Count: > 0 })
+            {
+                return _activeSpoof.AlbumIds.Select(id => new Album { Id = id }).ToList();
+            }
+            return _albums;
+        }
+        set
+        {
+            _albums = value ?? new();
+            OnPropertyChanged(nameof(Albums));
+            OnPropertyChanged(nameof(AlbumTitle));
+            OnPropertyChanged(nameof(CoverUrl));
+            OnPropertyChanged(nameof(HdCoverUrl));
+            OnPropertyChanged(nameof(ThumbnailUrl));
+        }
+    }
+
     private string? _coverUri;
+
+    [JsonPropertyName("coverUri")]
+    public string? CoverUri
+    {
+        get => !string.IsNullOrWhiteSpace(_activeSpoof?.CoverUri) ? _activeSpoof.CoverUri : _coverUri;
+        set
+        {
+            if (_coverUri != value)
+            {
+                _coverUri = value;
+                OnPropertyChanged(nameof(CoverUri));
+                OnPropertyChanged(nameof(CoverUrl));
+                OnPropertyChanged(nameof(HdCoverUrl));
+                OnPropertyChanged(nameof(ThumbnailUrl));
+            }
+        }
+    }
 
     [JsonPropertyName("ogImage")]
     public string? OgImage { get; set; }
@@ -322,9 +396,49 @@ public sealed partial class Track : ObservableObject
     }
 
     [JsonIgnore]
-    public string FckBadgeTooltip => App.Loc?.CurrentLanguage == "en"
-        ? "Explicit version restored by FckCensor"
-        : "Трек подменен FckCensor (Uncensored)";
+    public string FckBadgeTooltip
+    {
+        get
+        {
+            var val = App.Loc?["Fck_BadgeTooltip"];
+            if (!string.IsNullOrEmpty(val) && val != "Fck_BadgeTooltip") return val;
+            return App.Loc?.CurrentLanguage == "en"
+                ? "Explicit version restored by FckCensor"
+                : "Трек подменен FckCensor (Uncensored)";
+        }
+    }
+
+    [JsonIgnore]
+    public string CachedTooltip
+    {
+        get
+        {
+            var val = App.Loc?["Track_CachedTooltip"];
+            if (!string.IsNullOrEmpty(val) && val != "Track_CachedTooltip") return val;
+            return App.Loc?.CurrentLanguage == "en" ? "Saved in offline cache" : "В офлайн-кэше";
+        }
+    }
+
+    [JsonIgnore]
+    public string MoreOptionsTooltip
+    {
+        get
+        {
+            var val = App.Loc?["Track_MoreOptions"];
+            if (!string.IsNullOrEmpty(val) && val != "Track_MoreOptions") return val;
+            return App.Loc?.CurrentLanguage == "en" ? "More options" : "Ещё действия";
+        }
+    }
+
+    public void RefreshLocalizedProperties()
+    {
+        OnPropertyChanged(nameof(FckBadgeTooltip));
+        OnPropertyChanged(nameof(CachedTooltip));
+        OnPropertyChanged(nameof(MoreOptionsTooltip));
+        OnPropertyChanged(nameof(AiBadgeLabel));
+        OnPropertyChanged(nameof(UnavailableBadgeText));
+        OnPropertyChanged(nameof(UnavailableTooltip));
+    }
 
     [JsonIgnore]
     public string? CoverUrl => GetCoverUrl(200);
@@ -361,7 +475,17 @@ public sealed partial class Track : ObservableObject
             return null;
         }
 
-        string formatted = raw.Replace("%%", $"{size}x{size}");
+        string trimmed = raw.Trim();
+        if (trimmed.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+        if (Path.IsPathRooted(trimmed) && File.Exists(trimmed))
+        {
+            return new Uri(trimmed).AbsoluteUri;
+        }
+
+        string formatted = trimmed.Replace("%%", $"{size}x{size}");
         if (!formatted.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !formatted.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {

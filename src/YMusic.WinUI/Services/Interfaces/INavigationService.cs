@@ -5,8 +5,17 @@ using YMusic.WinUI.Views;
 
 namespace YMusic.WinUI.Services.Interfaces;
 
+public sealed record NavigationEntry(string Tag, long Id = 0, int Kind = 0, string? Title = null,
+    string? Query = null, bool Pinned = false);
+
 public interface INavigationService
 {
+    bool CanGoBack { get; }
+    bool CanGoForward { get; }
+    bool GoBack();
+    bool GoForward();
+    void Record(NavigationEntry entry);
+    void ResetHistory();
     void Initialize(ShellWindow shellWindow);
     void NavigateToTag(string tag);
     Task NavigateToAlbumAsync(Album album, bool isFromPinned = false);

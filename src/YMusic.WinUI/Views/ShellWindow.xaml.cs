@@ -21,6 +21,28 @@ public sealed partial class ShellWindow : Window
     public ShellViewModel ViewModel { get; }
     public Grid WindowRootGrid => RootGrid;
     private readonly PinnedNavManager _pinnedNavManager;
+    private readonly INavigationService _navigation = App.GetService<INavigationService>();
+
+    internal void UpdateHistoryButtons() => AppTitleBar.IsBackButtonEnabled = _navigation.CanGoBack;
+
+    private void AppTitleBar_BackRequested(TitleBar sender, object args)
+        => _navigation.GoBack();
+
+    private void Root_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (ViewModel.IsThemePreviewModalOpen) return;
+        var kind = e.GetCurrentPoint(RootGrid).Properties.PointerUpdateKind;
+        if (kind == Microsoft.UI.Input.PointerUpdateKind.XButton1Pressed && _navigation.GoBack() ||
+            kind == Microsoft.UI.Input.PointerUpdateKind.XButton2Pressed && _navigation.GoForward())
+            e.Handled = true;
+    }
+
+    private void History_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (ViewModel.IsThemePreviewModalOpen) return;
+        args.Handled = sender.Key == Windows.System.VirtualKey.Left ? _navigation.GoBack() : _navigation.GoForward();
+    }
+
 
     public ShellWindow()
     {
@@ -47,7 +69,7 @@ public sealed partial class ShellWindow : Window
             AppWindow.SetIcon("Assets/AppIcon.ico");
         }
 
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 780));
+        InitializeWindowState();
 
         if (Content is FrameworkElement rootElement)
         {
@@ -204,6 +226,7 @@ public sealed partial class ShellWindow : Window
         {
             DispatcherQueue.TryEnqueue(() =>
             {
+                _navigation.ResetHistory();
                 ViewModel.IsAuthenticated = true;
                 ViewModel.CurrentUser = loginVm.CurrentUser;
                 UpdatePlayerBarVisibility();
@@ -216,6 +239,7 @@ public sealed partial class ShellWindow : Window
         {
             DispatcherQueue.TryEnqueue(() =>
             {
+                _navigation.ResetHistory();
                 ViewModel.IsAuthenticated = false;
                 ViewModel.CurrentUser = null;
                 App.GetService<ExploreViewModel>()?.Reset();
@@ -241,6 +265,7 @@ public sealed partial class ShellWindow : Window
 
         AppWindow.Changed += (_, args) =>
         {
+            if (args.DidPositionChange || args.DidSizeChange || args.DidPresenterChange) CaptureWindowState();
             if ((args.DidPresenterChange || args.DidSizeChange) && ViewModel.PlayerBar.IsNowPlayingDrawerOpen)
             {
                 DispatcherQueue.TryEnqueue(() =>
@@ -257,6 +282,8 @@ public sealed partial class ShellWindow : Window
 
         AppWindow.Closing += (sender, args) =>
         {
+            CaptureWindowState();
+            SaveWindowState();
             if (!trayService.IsExplicitExit && settingsService.MinimizeToTrayOnClose)
             {
                 args.Cancel = true;
@@ -307,7 +334,16 @@ public sealed partial class ShellWindow : Window
             Environment.Exit(0);
         };
 
-        App.GetService<INavigationService>().Initialize(this);
+        _navigation.Initialize(this);
+        RootGrid.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Root_PointerPressed), true);
+        foreach (var key in new[] { Windows.System.VirtualKey.Left, Windows.System.VirtualKey.Right })
+        {
+            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = Windows.System.VirtualKeyModifiers.Menu };
+            accelerator.Invoked += History_Invoked;
+            _historyKeys.Add(accelerator);
+            RootGrid.KeyboardAccelerators.Add(accelerator);
+        }
 
         _pinnedNavManager.Initialize();
         _pinnedNavManager.RefreshPinnedMenuItems();
@@ -405,7 +441,7 @@ public sealed partial class ShellWindow : Window
 
         if (tag == "Playlists" && ContentFrame.Content is PlaylistsPage playlistsPage && playlistsPage.ViewModel.IsDetailOpen)
         {
-            playlistsPage.ViewModel.CloseDetail();
+            playlistsPage.ViewModel.ShowLibrary();
             return;
         }
 
@@ -581,6 +617,7 @@ public sealed partial class ShellWindow : Window
         {
             try
             {
+                if (tag != "Artist") _navigation.Record(new NavigationEntry(tag));
                 NavigationViewItem? navItem = tag switch
                 {
                     "Explore" => NavItemExplore,
@@ -607,7 +644,7 @@ public sealed partial class ShellWindow : Window
                         var playlistsVm = App.GetService<PlaylistsViewModel>();
                         if (playlistsVm != null && playlistsVm.IsDetailOpen)
                         {
-                            playlistsVm.CloseDetail();
+                            playlistsVm.ShowLibrary();
                         }
                     }
                     else if (tag == "Explore")
@@ -639,7 +676,7 @@ public sealed partial class ShellWindow : Window
                     var playlistsVm = App.GetService<PlaylistsViewModel>();
                     if (playlistsVm != null && playlistsVm.IsDetailOpen)
                     {
-                        playlistsVm.CloseDetail();
+                        playlistsVm.ShowLibrary();
                         playlistsPage.AnimateToBrowse();
                     }
                 }
@@ -743,6 +780,7 @@ public sealed partial class ShellWindow : Window
         }
         (ContentFrame.Content as ArtistPage)?.ResetScroll();
 
+        _navigation.Record(new NavigationEntry("Artist", artist.Id, Title: artist.Name));
         await artistVm.LoadArtistAsync(artist);
     }
 
@@ -764,6 +802,7 @@ public sealed partial class ShellWindow : Window
         }
         (ContentFrame.Content as ArtistPage)?.ResetScroll();
 
+        _navigation.Record(new NavigationEntry("Artist", artistId, Title: artistName));
         await artistVm.LoadArtistByIdAsync(artistId, artistName);
     }
 
@@ -935,6 +974,10 @@ public sealed partial class ShellWindow : Window
         };
     }
 
+    private string? _activeCustomBgPath;
+    private double _activeCustomBgOpacity;
+    private Windows.UI.Color? _activeCustomBgBaseColor;
+
     public void SetCustomBackground(string? imagePath, double backgroundOpacity, Windows.UI.Color? baseColor)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -943,6 +986,10 @@ public sealed partial class ShellWindow : Window
             {
                 if (!string.IsNullOrEmpty(imagePath) && System.IO.File.Exists(imagePath))
                 {
+                    _activeCustomBgPath = imagePath;
+                    _activeCustomBgOpacity = backgroundOpacity;
+                    _activeCustomBgBaseColor = baseColor;
+
                     CustomBackgroundImage.Source = new BitmapImage(new Uri(imagePath))
                     {
                         DecodePixelWidth = 1920,
@@ -960,6 +1007,8 @@ public sealed partial class ShellWindow : Window
                 }
                 else
                 {
+                    _activeCustomBgPath = null;
+                    _activeCustomBgBaseColor = null;
                     CustomBackgroundLayer.Visibility = Visibility.Collapsed;
                     CustomBackgroundImage.Source = null;
                 }
@@ -967,6 +1016,53 @@ public sealed partial class ShellWindow : Window
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[ShellWindow] SetCustomBackground error: {ex.Message}");
+            }
+        });
+    }
+
+    public void OnMinimizedToTray()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (CustomBackgroundImage.Source != null)
+                {
+                    CustomBackgroundImage.Source = null;
+                }
+                if (!ViewModel.PlayerBar.IsNowPlayingDrawerOpen)
+                {
+                    NowPlayingDrawer.ReleaseHiddenBitmaps();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ShellWindow] OnMinimizedToTray error: {ex.Message}");
+            }
+        });
+    }
+
+    public void OnRestoredFromTray()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(_activeCustomBgPath) &&
+                    CustomBackgroundImage.Source == null &&
+                    System.IO.File.Exists(_activeCustomBgPath))
+                {
+                    CustomBackgroundImage.Source = new BitmapImage(new Uri(_activeCustomBgPath))
+                    {
+                        DecodePixelWidth = 1920,
+                        DecodePixelType = DecodePixelType.Logical
+                    };
+                    CustomBackgroundLayer.Visibility = Visibility.Visible;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ShellWindow] OnRestoredFromTray error: {ex.Message}");
             }
         });
     }

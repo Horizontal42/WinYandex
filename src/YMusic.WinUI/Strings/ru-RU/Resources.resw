@@ -68,8 +68,13 @@
   <data name="Player_Lyrics" xml:space="preserve"><value>Текст песни</value></data>
   <data name="Player_Cached" xml:space="preserve"><value>КЭШ</value></data>
   <data name="Player_Quality" xml:space="preserve"><value>Качество аудио</value></data>
+  <data name="Player_QualityLossless" xml:space="preserve"><value>Lossless (FLAC)</value></data>
   <data name="Player_QualityAac" xml:space="preserve"><value>AAC (Высокое)</value></data>
+  <data name="Player_QualityAacMenu" xml:space="preserve"><value>AAC (Высокое, 192–256 кбит/с)</value></data>
   <data name="Player_QualityMp3" xml:space="preserve"><value>MP3 320 kbps (HQ)</value></data>
+  <data name="Player_QualityMp3Menu" xml:space="preserve"><value>MP3 (Высокое, 320 кбит/с)</value></data>
+  <data name="Player_QualityBest" xml:space="preserve"><value>Максимальный HQ (MP3 / AAC)</value></data>
+  <data name="Player_QualityLow" xml:space="preserve"><value>Экономия трафика (LQ)</value></data>
   <data name="Player_QualityDefault" xml:space="preserve"><value>Стандартное</value></data>
 
   <!-- Lyrics & Drawer -->
@@ -202,9 +207,17 @@
   <data name="Settings_Theme_Light" xml:space="preserve"><value>Светлая</value></data>
   <data name="Settings_Theme_System" xml:space="preserve"><value>Как в системе</value></data>
   <data name="Settings_PreferredQuality" xml:space="preserve"><value>Предпочитаемое качество</value></data>
-  <data name="Settings_PreferredQuality_Aac" xml:space="preserve"><value>AAC (192-256 kbps)</value></data>
-  <data name="Settings_PreferredQuality_Mp3" xml:space="preserve"><value>MP3 HQ (320 kbps)</value></data>
-  <data name="Settings_PreferredQuality_High" xml:space="preserve"><value>Наивысшее доступное</value></data>
+  <data name="Settings_PreferredQuality_Lossless" xml:space="preserve"><value>Lossless (FLAC) • Без потерь</value></data>
+  <data name="Settings_PreferredQuality_Aac" xml:space="preserve"><value>AAC (192–256 кбит/с) • Рекомендуется</value></data>
+  <data name="Settings_PreferredQuality_Mp3" xml:space="preserve"><value>MP3 (320 кбит/с) • Постоянный битрейт</value></data>
+  <data name="Settings_PreferredQuality_High" xml:space="preserve"><value>Наивысший HQ (MP3 / AAC)</value></data>
+  <data name="Settings_PreferredQuality_Low" xml:space="preserve"><value>Экономия трафика (LQ, 64–128 кбит/с)</value></data>
+  <data name="Quality_Pref_Lossless" xml:space="preserve"><value>Lossless (FLAC)</value></data>
+  <data name="Quality_Pref_Aac" xml:space="preserve"><value>AAC (HQ)</value></data>
+  <data name="Quality_Pref_Mp3" xml:space="preserve"><value>MP3 (320 кбит/с)</value></data>
+  <data name="Quality_Pref_Best" xml:space="preserve"><value>Максимальный HQ</value></data>
+  <data name="Quality_Pref_Low" xml:space="preserve"><value>Экономия трафика (LQ)</value></data>
+  <data name="Quality_FallbackNote" xml:space="preserve"><value>FLAC недоступен для этого трека — воспроизводится HQ</value></data>
   <data name="Settings_Gapless" xml:space="preserve"><value>Бесшовная предзагрузка трека на 80%</value></data>
   <data name="Settings_GaplessDesc" xml:space="preserve"><value>Устраняет паузы и буферизацию между треками</value></data>
   <data name="Settings_Equalizer" xml:space="preserve"><value>10-полосный эквалайзер</value></data>
@@ -272,4 +285,83 @@
   <data name="Overlay_Liked" xml:space="preserve"><value>ДОБАВЛЕНО В ИЗБРАННОЕ</value></data>
   <data name="Overlay_Unliked" xml:space="preserve"><value>УДАЛЕНО ИЗ ИЗБРАННОГО</value></data>
   <data name="Overlay_Volume" xml:space="preserve"><value>ГРОМКОСТЬ</value></data>
+  <data name="Queue_Tab" xml:space="preserve"><value>Очередь</value></data>
+  <data name="Queue_Lyrics" xml:space="preserve"><value>Текст</value></data>
+  <data name="Queue_UpNext" xml:space="preserve"><value>Далее в очереди</value></data>
+  <data name="Queue_History" xml:space="preserve"><value>История</value></data>
+  <data name="Queue_Recent" xml:space="preserve"><value>Недавно слушали</value></data>
+  <data name="Queue_Empty" xml:space="preserve"><value>Очередь пуста</value></data>
+  <data name="Queue_HistoryEmpty" xml:space="preserve"><value>История пока пуста</value></data>
+  <data name="Queue_Clear" xml:space="preserve"><value>Очистить далее</value></data>
+  <data name="Queue_Remove" xml:space="preserve"><value>Убрать из очереди</value></data>
+  <data name="Queue_Setting" xml:space="preserve"><value>Кнопка очереди</value></data>
+  <data name="Queue_SettingDesc" xml:space="preserve"><value>Показывать очередь на панели плеера</value></data>
+  <data name="Sleep_Title" xml:space="preserve"><value>Таймер сна</value></data>
+  <data name="Sleep_Off" xml:space="preserve"><value>Выкл.</value></data>
+  <data name="Sleep_Minutes" xml:space="preserve"><value>{0} мин</value></data>
+  <data name="Sleep_End" xml:space="preserve"><value>До конца текущего трека</value></data>
+  <data name="Sleep_Badge" xml:space="preserve"><value>До конца</value></data>
+  <data name="Sort_Label" xml:space="preserve"><value>Сортировка</value></data>
+  <data name="Sort_Default" xml:space="preserve"><value>По умолчанию</value></data>
+  <data name="Sort_TitleAsc" xml:space="preserve"><value>Название А–Я</value></data>
+  <data name="Sort_TitleDesc" xml:space="preserve"><value>Название Я–А</value></data>
+  <data name="Sort_ArtistAsc" xml:space="preserve"><value>Исполнитель А–Я</value></data>
+  <data name="Sort_ArtistDesc" xml:space="preserve"><value>Исполнитель Я–А</value></data>
+  <data name="Sort_Short" xml:space="preserve"><value>Сначала короткие</value></data>
+  <data name="Sort_Long" xml:space="preserve"><value>Сначала длинные</value></data>
+  <data name="Sort_Cached" xml:space="preserve"><value>Сначала кэшированные</value></data>
+  <data name="Audio_OutputDeviceTitle" xml:space="preserve"><value>Устройство вывода</value></data>
+  <data name="Audio_RefreshDevicesText" xml:space="preserve"><value>Обновить список</value></data>
+  <data name="Audio_DefaultOutputText" xml:space="preserve"><value>Системное по умолчанию</value></data>
+  <data name="Audio_MissingOutputText" xml:space="preserve"><value>Недоступно · используется системное</value></data>
+  <data name="Audio_OutputErrorText" xml:space="preserve"><value>Не удалось получить список устройств</value></data>
+  <data name="Audio_SpeedText" xml:space="preserve"><value>Скорость воспроизведения</value></data>
+  <data name="Audio_PresetNameText" xml:space="preserve"><value>Название пресета</value></data>
+  <data name="Audio_SavePresetText" xml:space="preserve"><value>Сохранить пресет</value></data>
+  <data name="Audio_DeletePresetText" xml:space="preserve"><value>Удалить пресет</value></data>
+  <data name="Audio_PresetErrorText" xml:space="preserve"><value>Введите уникальное название</value></data>
+  <data name="Audio_SmallerLyricsText" xml:space="preserve"><value>Уменьшить шрифт</value></data>
+  <data name="Audio_LargerLyricsText" xml:space="preserve"><value>Увеличить шрифт</value></data>
+  <data name="Audio_CopyLyricsText" xml:space="preserve"><value>Копировать текст</value></data>
+  <data name="Audio_LyricsCopiedText" xml:space="preserve"><value>Текст скопирован</value></data>
+  <data name="Audio_LyricsCopyErrorText" xml:space="preserve"><value>Не удалось скопировать текст</value></data>
+  <data name="Explore_UpcomingReleases" xml:space="preserve"><value>Скоро выйдут · Пресейвы</value></data>
+  <data name="Track_CachedTooltip" xml:space="preserve"><value>В офлайн-кэше</value></data>
+  <data name="Track_MoreOptions" xml:space="preserve"><value>Ещё действия</value></data>
+  <data name="Fck_RestoreTrack" xml:space="preserve"><value>Восстановить через FckCensor...</value></data>
+  <data name="Fck_EditReplacement" xml:space="preserve"><value>Редактировать подмену (FckCensor)...</value></data>
+  <data name="Fck_ReplaceTrack" xml:space="preserve"><value>Подменить трек (FckCensor)...</value></data>
+  <data name="Fck_RemoveReplacement" xml:space="preserve"><value>Удалить замену (FckCensor)</value></data>
+  <data name="Fck_Toast_Replaced" xml:space="preserve"><value>Трек успешно подменён (FckCensor)</value></data>
+  <data name="Fck_Toast_MetadataSaved" xml:space="preserve"><value>Метаданные трека сохранены (FckCensor)</value></data>
+  <data name="Fck_Toast_SaveFailed" xml:space="preserve"><value>Не удалось сохранить подмену трека</value></data>
+  <data name="Fck_Toast_Restored" xml:space="preserve"><value>Трек восстановлен к оригиналу</value></data>
+  <data name="Fck_Toast_Reported" xml:space="preserve"><value>Спасибо! Трек скоро будет добавлен в базу.</value></data>
+  <data name="Fck_Dialog_Title" xml:space="preserve"><value>Подмена трека и метаданных (FckCensor)</value></data>
+  <data name="Fck_Dialog_RestoreTitle" xml:space="preserve"><value>Восстановить трек (FckCensor)</value></data>
+  <data name="Fck_Dialog_UnavailableHint" xml:space="preserve"><value>Выберите локальный аудиофайл, чтобы восстановить воспроизведение трека.</value></data>
+  <data name="Fck_Dialog_AudioLabel" xml:space="preserve"><value>Аудиофайл (необязательно)</value></data>
+  <data name="Fck_Dialog_AudioPlaceholder" xml:space="preserve"><value>Оставить текущий аудиопоток</value></data>
+  <data name="Fck_Dialog_Browse" xml:space="preserve"><value>Выбрать...</value></data>
+  <data name="Fck_Dialog_TitleLabel" xml:space="preserve"><value>Название трека</value></data>
+  <data name="Fck_Dialog_TitlePlaceholder" xml:space="preserve"><value>Введите название</value></data>
+  <data name="Fck_Dialog_VersionLabel" xml:space="preserve"><value>Версия (необязательно)</value></data>
+  <data name="Fck_Dialog_VersionPlaceholder" xml:space="preserve"><value>Например: Explicit, Remix, Live</value></data>
+  <data name="Fck_Dialog_ArtistsLabel" xml:space="preserve"><value>Исполнители (через запятую)</value></data>
+  <data name="Fck_Dialog_ArtistsPlaceholder" xml:space="preserve"><value>Исполнитель 1, Исполнитель 2</value></data>
+  <data name="Fck_Dialog_CoverLabel" xml:space="preserve"><value>Обложка (URL или локальный файл)</value></data>
+  <data name="Fck_Dialog_CoverPlaceholder" xml:space="preserve"><value>https://... или выберите файл</value></data>
+  <data name="Fck_Dialog_PickImage" xml:space="preserve"><value>Файл...</value></data>
+  <data name="Fck_Dialog_Save" xml:space="preserve"><value>Сохранить</value></data>
+  <data name="Fck_Dialog_Cancel" xml:space="preserve"><value>Отмена</value></data>
+  <data name="Fck_Stats_Remote" xml:space="preserve"><value>В базе (list_v2)</value></data>
+  <data name="Fck_Stats_Local" xml:space="preserve"><value>Локальные подмены</value></data>
+  <data name="Fck_Stats_Exceptions" xml:space="preserve"><value>Исключения</value></data>
+  <data name="Fck_RefreshDb" xml:space="preserve"><value>Обновить базу</value></data>
+  <data name="Fck_ClearLocalDb" xml:space="preserve"><value>Очистить локальную базу</value></data>
+  <data name="Fck_ClearConfirmTitle" xml:space="preserve"><value>Очистить локальную базу FckCensor?</value></data>
+  <data name="Fck_ClearConfirmBody" xml:space="preserve"><value>Все локальные аудиофайлы, изменённые метаданные и исключения будут удалены. Удалённая база list_v2 останется нетронутой.</value></data>
+  <data name="Fck_ClearConfirmButton" xml:space="preserve"><value>Очистить</value></data>
+  <data name="Fck_Toast_DbRefreshed" xml:space="preserve"><value>База FckCensor обновлена: {0} треков</value></data>
+  <data name="Fck_Toast_LocalDbCleared" xml:space="preserve"><value>Локальная база FckCensor очищена</value></data>
 </root>

@@ -49,6 +49,10 @@ public partial class App : Application
             return;
         }
 
+        try { MainWindow?.ReleaseWindowState(); } catch { }
+        try { Services?.GetService<WaveViewModel>()?.Dispose(); } catch { }
+        try { MainWindow?.ViewModel.PlayerBar.Dispose(); } catch { }
+        try { Services?.GetService<ISleepTimerService>()?.Dispose(); } catch { }
         try { Services?.GetService<ISettingsService>()?.Flush(); } catch { }
         try { Services?.GetService<IAudioPlayerService>()?.SaveCurrentState(); } catch { }
 
@@ -125,6 +129,7 @@ public partial class App : Application
         services.AddSingleton<ILocalizationService, LocalizationService>();
         services.AddSingleton<IAudioCacheService, AudioCacheService>();
         services.AddSingleton<IAudioPlayerService, AudioPlayerService>();
+        services.AddSingleton<ISleepTimerService, SleepTimerService>();
         services.AddSingleton<IEqualizerService, EqualizerService>();
         services.AddSingleton<ITrackPlaybackCoordinator, TrackPlaybackCoordinator>();
         services.AddSingleton<INavigationService, NavigationService>();

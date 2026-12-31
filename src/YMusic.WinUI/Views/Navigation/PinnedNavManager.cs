@@ -33,6 +33,7 @@ public sealed class PinnedNavManager : IDisposable
     private readonly Action<string> _onNavigateToTag;
     private readonly DispatcherQueue _dispatcherQueue;
 
+    private const int MaxCoverCacheEntries = 64;
     private readonly List<object> _pinnedNavItems = new();
     private readonly List<PinnedItemHolder> _pinnedHolders = new();
     private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage> _coverCache = new(StringComparer.OrdinalIgnoreCase);
@@ -157,7 +158,7 @@ public sealed class PinnedNavManager : IDisposable
                 DecodePixelWidth = 64,
                 DecodePixelType = Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical
             };
-            if (_coverCache.Count > 100)
+            if (_coverCache.Count >= MaxCoverCacheEntries)
             {
                 _coverCache.Clear();
             }
@@ -201,10 +202,30 @@ public sealed class PinnedNavManager : IDisposable
             }
             _pinnedNavItems.Clear();
 
-            if (!_isAuthenticated()) return;
+            if (!_isAuthenticated())
+            {
+                _coverCache.Clear();
+                return;
+            }
 
             var pinned = _pinnedItemsService.GetPinnedItems();
-            if (pinned.Count == 0) return;
+            if (pinned.Count == 0)
+            {
+                _coverCache.Clear();
+                return;
+            }
+
+            // Prune stale cover entries no longer referenced by pinned items
+            if (_coverCache.Count > 0)
+            {
+                var activeUrls = new HashSet<string>(
+                    pinned.Select(p => p.CoverUrl).Where(u => !string.IsNullOrWhiteSpace(u))!,
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var staleKey in _coverCache.Keys.Where(k => !activeUrls.Contains(k)).ToList())
+                {
+                    _coverCache.Remove(staleKey);
+                }
+            }
 
             _cardPointerPressedHandler ??= new PointerEventHandler(Card_PointerPressed);
             _cardPointerMovedHandler ??= new PointerEventHandler(Card_PointerMoved);
@@ -512,16 +533,9 @@ public sealed class PinnedNavManager : IDisposable
         else
         {
             navItem.Content = null;
-            if (!string.IsNullOrWhiteSpace(record.CoverUrl) && Uri.TryCreate(record.CoverUrl, UriKind.Absolute, out var uri))
+            if (!string.IsNullOrWhiteSpace(record.CoverUrl) && TryGetCachedCover(record.CoverUrl, out var compactBmp))
             {
-                navItem.Icon = new ImageIcon
-                {
-                    Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri)
-                    {
-                        DecodePixelWidth = 64,
-                        DecodePixelHeight = 64
-                    }
-                };
+                navItem.Icon = new ImageIcon { Source = compactBmp };
             }
             else
             {
@@ -908,5 +922,8 @@ public sealed class PinnedNavManager : IDisposable
         App.Loc.LanguageChanged -= Loc_LanguageChanged;
         _navView.PaneOpened -= NavView_PaneOpened;
         _navView.PaneClosed -= NavView_PaneClosed;
+        DetachPinnedHolderHandlers();
+        _pinnedHolders.Clear();
+        _coverCache.Clear();
     }
 }

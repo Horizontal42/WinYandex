@@ -15,20 +15,21 @@ internal static class StreamFileInfo
 
     internal static string CreateQuery(string trackId, AudioQualityPreference preference, long timestamp)
     {
-        const string quality = "hq";
-        const string transport = "raw";
-        string codecs = preference switch
+        (string quality, string codecs, string transports) = preference switch
         {
-            AudioQualityPreference.AacPreferred => "aac",
-            AudioQualityPreference.Mp3Preferred => "mp3",
-            _ => "mp3,aac"
+            AudioQualityPreference.LowQuality => ("lq", "aac,mp3", "raw"),
+            AudioQualityPreference.AacPreferred => ("hq", "aac", "raw"),
+            AudioQualityPreference.Mp3Preferred => ("hq", "mp3", "raw"),
+            AudioQualityPreference.Lossless => ("lossless", "flac,flac-mp4,aac-mp4,aac,he-aac,mp3", "raw,encraw"),
+            _ => ("hq", "mp3,aac", "raw")
         };
+
         string ts = timestamp.ToString(CultureInfo.InvariantCulture);
-        string message = ts + trackId + quality + codecs.Replace(",", "") + transport;
+        string message = ts + trackId + quality + codecs.Replace(",", "") + transports.Replace(",", "");
         byte[] hash = HMACSHA256.HashData(SignKeyBytes, Encoding.UTF8.GetBytes(message));
         string sign = Convert.ToBase64String(hash).TrimEnd('=');
         return $"ts={ts}&trackId={Uri.EscapeDataString(trackId)}&quality={quality}" +
-            $"&codecs={Uri.EscapeDataString(codecs)}&transports={transport}&sign={Uri.EscapeDataString(sign)}";
+            $"&codecs={Uri.EscapeDataString(codecs)}&transports={Uri.EscapeDataString(transports)}&sign={Uri.EscapeDataString(sign)}";
     }
 
     internal static (string? Url, StreamAudioQuality? Quality) Parse(string json)
@@ -48,15 +49,50 @@ internal static class StreamFileInfo
             return (null, null);
         }
 
-        // MediaPlayer consumes raw files directly; encrypted streams need a separate decoder.
-        if (info.TryGetProperty("transport", out var transport) &&
-            (transport.ValueKind != JsonValueKind.String || transport.GetString() != "raw"))
+        string transport = "raw";
+        if (info.TryGetProperty("transport", out var transportElem))
         {
-            return (null, null);
+            if (transportElem.ValueKind != JsonValueKind.String)
+            {
+                return (null, null);
+            }
+
+            string? rawTransport = transportElem.GetString();
+            if (string.Equals(rawTransport, "raw", StringComparison.OrdinalIgnoreCase))
+            {
+                transport = "raw";
+            }
+            else if (string.Equals(rawTransport, "encraw", StringComparison.OrdinalIgnoreCase))
+            {
+                transport = "encraw";
+            }
+            else
+            {
+                return (null, null);
+            }
         }
-        if (info.TryGetProperty("key", out var key) && key.ValueKind != JsonValueKind.Null &&
-            (key.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(key.GetString())))
+
+        string? encryptionKey = null;
+        if (info.TryGetProperty("key", out var keyElem) && keyElem.ValueKind != JsonValueKind.Null)
         {
+            if (keyElem.ValueKind != JsonValueKind.String)
+            {
+                return (null, null);
+            }
+
+            encryptionKey = keyElem.GetString();
+        }
+
+        if (transport == "encraw")
+        {
+            if (!StreamDecryptor.TryParseKey(encryptionKey, out _))
+            {
+                return (null, null);
+            }
+        }
+        else if (!string.IsNullOrEmpty(encryptionKey))
+        {
+            // Unexpected encryption key on an unencrypted transport.
             return (null, null);
         }
 
@@ -81,11 +117,14 @@ internal static class StreamFileInfo
             else if (value.ValueKind == JsonValueKind.String)
                 int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out bitrate);
         }
+
         return (url, new StreamAudioQuality
         {
             Codec = info.TryGetProperty("codec", out var codec) && codec.ValueKind == JsonValueKind.String
                 ? codec.GetString() ?? "" : "",
-            BitrateInKbps = bitrate
+            BitrateInKbps = bitrate,
+            Transport = transport,
+            Key = transport == "encraw" ? encryptionKey : null
         });
     }
 

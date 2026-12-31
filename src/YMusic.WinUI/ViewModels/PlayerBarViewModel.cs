@@ -25,14 +25,13 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     public IEqualizerService Equalizer => _equalizer;
     public IReadOnlyList<EqualizerBand> EqualizerBands => _equalizer.Bands;
     public IReadOnlyList<EqualizerPreset> EqualizerPresets => _equalizer.Presets;
-    public IReadOnlyList<string> EqualizerPresetNames { get; } = DefaultEqualizerPresets.Presets
-        .Select(p => p.Name)
-        .ToList();
+    public IReadOnlyList<string> EqualizerPresetNames => _equalizer.PresetNames;
 
     [ObservableProperty]
     private bool _isEqualizerEnabled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDeletePreset))]
     private string _currentEqualizerPresetName = "Flat";
 
     partial void OnCurrentEqualizerPresetNameChanged(string value)
@@ -74,6 +73,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
     partial void OnIsNowPlayingDrawerOpenChanged(bool value)
     {
+        RefreshQueue();
         if (value && CurrentTrack != null && Lyrics.Count == 0 && !IsLoadingLyrics)
         {
             _ = LoadLyricsForTrackAsync(CurrentTrack);
@@ -135,7 +135,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         }
     }
 
-    public string NowPlayingDrawerHeader => Loc?.CurrentLanguage == "en" ? "NOW PLAYING" : "СЕЙЧАС ИГРАЕТ";
+    public string NowPlayingDrawerHeader => Loc?["Overlay_NowPlaying"] ?? string.Empty;
     public string SyncToCurrentLineText => Loc?.CurrentLanguage == "en" ? "Sync to current line" : "К текущей строке";
     public string LoadingLyricsTitle => Loc?.CurrentLanguage == "en" ? "Loading lyrics..." : "Загрузка текста...";
     public string LoadingLyricsSubtitle => Loc?.CurrentLanguage == "en" ? "Looking for synchronized timecodes" : "Ищем синхронизированные таймкоды";
@@ -148,7 +148,11 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     public string EqualizerPresetLabel => Loc?.CurrentLanguage == "en" ? "Preset:" : "Пресет:";
     public string ToggleOnContent => Loc?.CurrentLanguage == "en" ? "On" : "Вкл";
     public string ToggleOffContent => Loc?.CurrentLanguage == "en" ? "Off" : "Выкл";
-    public string BestBitrateMenuText => Loc?.CurrentLanguage == "en" ? "Best Available Bitrate" : "Максимальный битрейт";
+    public string QualityMenuLosslessText => GetLocString("Player_QualityLossless", "Lossless (FLAC)");
+    public string QualityMenuAacText => GetLocString("Player_QualityAacMenu", Loc?.CurrentLanguage == "en" ? "AAC (High, 192–256 kbps)" : "AAC (Высокое, 192–256 кбит/с)");
+    public string QualityMenuMp3Text => GetLocString("Player_QualityMp3Menu", Loc?.CurrentLanguage == "en" ? "MP3 (High, 320 kbps)" : "MP3 (Высокое, 320 кбит/с)");
+    public string BestBitrateMenuText => GetLocString("Player_QualityBest", Loc?.CurrentLanguage == "en" ? "Best HQ (MP3 / AAC)" : "Максимальный HQ (MP3 / AAC)");
+    public string QualityMenuLowQualityText => GetLocString("Player_QualityLow", Loc?.CurrentLanguage == "en" ? "Data Saver (LQ)" : "Экономия трафика (LQ)");
 
     public string ShuffleTooltip => Loc?.CurrentLanguage == "en" ? "Shuffle" : "Перемешать";
     public string PreviousTooltip => Loc?.CurrentLanguage == "en" ? "Previous" : "Предыдущий трек";
@@ -212,9 +216,9 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         : (Loc?.CurrentLanguage == "en" ? "Track details" : "Информация о треке");
     public string FckCensorRepoMenuText => Loc?.CurrentLanguage == "en" ? "Original FckCensor project (GitHub)" : "Оригинальный проект FckCensor (GitHub)";
     public string FckOptionsTooltip => Loc?.CurrentLanguage == "en" ? "More options" : "Дополнительно";
-    public string FckRemoveReplacementText => Loc?.CurrentLanguage == "en" ? "Remove replacement (FckCensor)" : "Удалить замену (FckCensor)";
-    public string FckChooseAnotherFileText => Loc?.CurrentLanguage == "en" ? "Choose another audio file..." : "Выбрать другой аудиофайл...";
-    public string FckReplaceTrackText => Loc?.CurrentLanguage == "en" ? "Replace track (FckCensor)..." : "Подменить трек (FckCensor)...";
+    public string FckRemoveReplacementText => Loc?["Fck_RemoveReplacement"] is { } v && v != "Fck_RemoveReplacement" ? v : (Loc?.CurrentLanguage == "en" ? "Remove replacement (FckCensor)" : "Удалить замену (FckCensor)");
+    public string FckChooseAnotherFileText => Loc?["Fck_EditReplacement"] is { } v && v != "Fck_EditReplacement" ? v : (Loc?.CurrentLanguage == "en" ? "Edit replacement (FckCensor)..." : "Редактировать подмену (FckCensor)...");
+    public string FckReplaceTrackText => Loc?["Fck_ReplaceTrack"] is { } v && v != "Fck_ReplaceTrack" ? v : (Loc?.CurrentLanguage == "en" ? "Replace track (FckCensor)..." : "Подменить трек (FckCensor)...");
     public string FckReportCensorshipText => Loc?.CurrentLanguage == "en" ? "Report censorship" : "Сообщить о цензуре";
     public string FckBadgeTooltip => Loc?.CurrentLanguage == "en" ? "Track replaced by FckCensor (Uncensored)" : "Трек подменен FckCensor (Uncensored)";
 
@@ -237,7 +241,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         ? (Loc?.CurrentLanguage == "en" ? "Synced Lyrics" : "Синхр. текст")
         : (Loc?.CurrentLanguage == "en" ? "Plain Lyrics" : "Текст");
     public string LyricsBadgeGlyph => HasSyncedLyrics ? "\uEC4F" : "\uE8D2";
-    public bool ShowSyncLyricsButton => HasSyncedLyrics && IsUserScrolledAway;
+    public bool ShowSyncLyricsButton => IsLyricsTab && HasSyncedLyrics && IsUserScrolledAway;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowNoLyricsPlaceholder))]
@@ -258,7 +262,18 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     private string _qualityTooltip = "Stream Quality: AAC (High Quality)";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLosslessQuality))]
+    [NotifyPropertyChangedFor(nameof(IsAacQuality))]
+    [NotifyPropertyChangedFor(nameof(IsMp3Quality))]
+    [NotifyPropertyChangedFor(nameof(IsHighestBitrateQuality))]
+    [NotifyPropertyChangedFor(nameof(IsLowQuality))]
     private AudioQualityPreference _selectedQualityPreference = AudioQualityPreference.AacPreferred;
+
+    public bool IsLosslessQuality => SelectedQualityPreference == AudioQualityPreference.Lossless;
+    public bool IsAacQuality => SelectedQualityPreference == AudioQualityPreference.AacPreferred;
+    public bool IsMp3Quality => SelectedQualityPreference == AudioQualityPreference.Mp3Preferred;
+    public bool IsHighestBitrateQuality => SelectedQualityPreference == AudioQualityPreference.HighestBitrate;
+    public bool IsLowQuality => SelectedQualityPreference == AudioQualityPreference.LowQuality;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlayPauseGlyph))]
@@ -389,7 +404,6 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
     public Visibility ToastVisibility => IsToastOpen ? Visibility.Visible : Visibility.Collapsed;
 
-    public bool ShowLyricsButton => _settingsService.ShowLyricsButton;
     public bool ShowEqualizerButton => _settingsService.ShowEqualizerButton;
     public bool ShowQualityBadge => _settingsService.ShowQualityBadge;
     public bool CompactPlayerVolume => _settingsService.CompactPlayerVolume;
@@ -483,9 +497,14 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         INavigationService navigationService,
         ISettingsService settingsService,
         IFckCensorService fckCensorService,
+        ISleepTimerService sleep,
         ILyricsOffsetService lyricsOffsetService)
     {
         _audioPlayer = audioPlayer;
+        _sleep = sleep;
+        _sleep.Changed += OnSleepChanged;
+        _audioPlayer.QueueChanged += OnQueueChanged;
+        _audioPlayer.PlayHistoryChanged += OnHistoryChanged;
         _musicService = musicService;
         _equalizer = equalizer;
         _navigationService = navigationService;
@@ -500,6 +519,8 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         _selectedQualityPreference = _settingsService.PreferredQuality;
         _qualityBadge = _selectedQualityPreference switch
         {
+            AudioQualityPreference.Lossless => "FLAC",
+            AudioQualityPreference.LowQuality => "LQ",
             AudioQualityPreference.AacPreferred => "AAC",
             AudioQualityPreference.Mp3Preferred => "320k",
             _ => "HQ"
@@ -532,9 +553,13 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
                     RefreshAudioDetails();
                 });
             }
-            else if (prop == nameof(ISettingsService.ShowLyricsButton))
+            else if (prop == nameof(ISettingsService.ShowQueueButton))
             {
-                RunOnUi(() => OnPropertyChanged(nameof(ShowLyricsButton)));
+                RunOnUi(() => OnPropertyChanged(nameof(ShowQueueButton)));
+            }
+            else if (prop == nameof(ISettingsService.PlaybackRate))
+            {
+                RunOnUi(() => OnPropertyChanged(nameof(SpeedText)));
             }
             else if (prop == nameof(ISettingsService.ShowEqualizerButton))
             {
@@ -556,9 +581,18 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
         _fckCensorService.TrackReplacementChanged += (s, id) =>
         {
-            if (CurrentTrack != null && Track.IsSameTrackId(CurrentTrack.Id, id))
+            if (CurrentTrack != null && (string.IsNullOrEmpty(id) || Track.IsSameTrackId(CurrentTrack.Id, id)))
             {
-                UpdateFckCensorState();
+                RunOnUi(() =>
+                {
+                    if (CurrentTrack == null) return;
+                    CurrentTrack.RefreshReplacedStatus();
+                    OnPropertyChanged(nameof(TrackTitle));
+                    OnPropertyChanged(nameof(ArtistNames));
+                    CoverUrl = CurrentTrack.CoverUrl;
+                    HdCoverUrl = CurrentTrack.HdCoverUrl;
+                    UpdateFckCensorState();
+                });
             }
         };
         UpdateFckCensorState();
@@ -687,21 +721,36 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             : (quality.IsCached ? (en ? "Disk cache" : "Кэш на диске") : (en ? "Yandex Music" : "Яндекс Музыка"));
         if (!string.IsNullOrWhiteSpace(quality?.Codec)) actual += $" · {quality.Codec.ToUpperInvariant()}";
         if (quality?.BitrateInKbps > 0) actual += $" · {quality.BitrateInKbps} " + (en ? "kbps" : "кбит/с");
+        string fallbackNote = (SelectedQualityPreference == AudioQualityPreference.Lossless &&
+            quality != null &&
+            !quality.IsReplacement &&
+            !quality.IsLossless)
+            ? "\n" + GetLocString("Quality_FallbackNote", en ? "FLAC unavailable for this track — playing HQ" : "FLAC недоступен для этого трека — воспроизводится HQ")
+            : string.Empty;
         QualityTooltip = (en ? $"Preferred: {preferred}\nSource: {actual}" : $"Выбрано: {preferred}\nИсточник: {actual}") +
+            fallbackNote +
             "\n" + _audioPlayer.GetAudioDiagnostics(en);
     }
 
-    private static string GetPreferenceDisplayName(AudioQualityPreference pref) => pref switch
+    private string GetPreferenceDisplayName(AudioQualityPreference pref)
     {
-        AudioQualityPreference.AacPreferred => "AAC",
-        AudioQualityPreference.Mp3Preferred => "MP3",
-        _ => "Best Available"
-    };
+        bool en = Loc?.CurrentLanguage == "en";
+        return pref switch
+        {
+            AudioQualityPreference.Lossless => GetLocString("Quality_Pref_Lossless", "Lossless (FLAC)"),
+            AudioQualityPreference.AacPreferred => GetLocString("Quality_Pref_Aac", "AAC (HQ)"),
+            AudioQualityPreference.Mp3Preferred => GetLocString("Quality_Pref_Mp3", en ? "MP3 (320 kbps)" : "MP3 (320 кбит/с)"),
+            AudioQualityPreference.LowQuality => GetLocString("Quality_Pref_Low", en ? "Data Saver (LQ)" : "Экономия трафика (LQ)"),
+            _ => GetLocString("Quality_Pref_Best", en ? "Best HQ" : "Максимальный HQ")
+        };
+    }
 
     private void OnCurrentTrackChanged(object? sender, Track? track)
     {
+        bool previous = _audioPlayer.IsPreviousTrackTransition;
         RunOnUi(() =>
         {
+            IsPreviousTrackTransition = previous;
             CurrentTrack = track;
             CoverUrl = track?.CoverUrl;
             HdCoverUrl = track?.HdCoverUrl ?? track?.CoverUrl;
@@ -710,6 +759,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
             DurationSeconds = Duration.TotalSeconds;
             Position = TimeSpan.Zero;
             PositionSeconds = 0;
+            RefreshQueue();
             Lyrics.Clear();
             ActiveLyricLine = null;
             HasLyrics = false;
@@ -1054,6 +1104,11 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         {
             SelectedQualityPreference = preference;
             _settingsService.PreferredQuality = preference;
+            OnPropertyChanged(nameof(IsLosslessQuality));
+            OnPropertyChanged(nameof(IsAacQuality));
+            OnPropertyChanged(nameof(IsMp3Quality));
+            OnPropertyChanged(nameof(IsHighestBitrateQuality));
+            OnPropertyChanged(nameof(IsLowQuality));
             RefreshAudioDetails();
         }
         return Task.CompletedTask;
@@ -1102,6 +1157,18 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     protected override void OnLanguageChanged()
     {
         base.OnLanguageChanged();
+        OnPropertyChanged(nameof(SpeedText));
+        OnPropertyChanged(nameof(PresetNameText));
+        OnPropertyChanged(nameof(SavePresetText));
+        OnPropertyChanged(nameof(DeletePresetText));
+        OnPropertyChanged(nameof(PresetErrorText));
+        OnPropertyChanged(nameof(SmallerLyricsText));
+        OnPropertyChanged(nameof(LargerLyricsText));
+        OnPropertyChanged(nameof(CopyLyricsText));
+        OnPropertyChanged(nameof(LyricsCopiedText));
+        OnPropertyChanged(nameof(LyricsCopyErrorText));
+        OnPropertyChanged(nameof(PresetValidationText));
+        UpdateQueueLanguage();
         RefreshAudioDetails();
         OnPropertyChanged(nameof(ConnectionText));
         OnPropertyChanged(nameof(UndoText));
@@ -1122,7 +1189,11 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         OnPropertyChanged(nameof(EqualizerPresetLabel));
         OnPropertyChanged(nameof(ToggleOnContent));
         OnPropertyChanged(nameof(ToggleOffContent));
+        OnPropertyChanged(nameof(QualityMenuLosslessText));
+        OnPropertyChanged(nameof(QualityMenuAacText));
+        OnPropertyChanged(nameof(QualityMenuMp3Text));
         OnPropertyChanged(nameof(BestBitrateMenuText));
+        OnPropertyChanged(nameof(QualityMenuLowQualityText));
         OnPropertyChanged(nameof(ShuffleTooltip));
         OnPropertyChanged(nameof(PreviousTooltip));
         OnPropertyChanged(nameof(PlayPauseTooltip));
@@ -1299,12 +1370,15 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     [RelayCommand]
     private void ToggleNowPlayingDrawer()
     {
-        IsNowPlayingDrawerOpen = !IsNowPlayingDrawerOpen;
+        bool open = !IsNowPlayingDrawerOpen || IsQueueTab;
+        IsQueueTab = false;
+        IsNowPlayingDrawerOpen = open;
     }
 
     [RelayCommand]
     private void OpenNowPlayingDrawer()
     {
+        IsQueueTab = false;
         IsNowPlayingDrawerOpen = true;
     }
 
@@ -1335,7 +1409,7 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
                 return;
             }
 
-            IsCurrentTrackReplaced = _fckCensorService.IsReplaced(CurrentTrack.Id);
+            IsCurrentTrackReplaced = _fckCensorService.IsReplaced(CurrentTrack.Id) || _fckCensorService.HasLocalOverride(CurrentTrack.Id);
             CanReportCurrentTrack = !IsCurrentTrackReplaced && !_fckCensorService.IsReported(CurrentTrack.Id);
         });
     }
@@ -1347,38 +1421,17 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
         try
         {
-            var picker = new Windows.Storage.Pickers.FileOpenPicker
+            bool ok = await TrackMenuHelper.ShowReplaceTrackDialogAsync(CurrentTrack, _fckCensorService, this);
+            if (ok)
             {
-                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.MusicLibrary
-            };
-            picker.FileTypeFilter.Add(".mp3");
-            picker.FileTypeFilter.Add(".wav");
-            picker.FileTypeFilter.Add(".flac");
-            picker.FileTypeFilter.Add(".ogg");
-            picker.FileTypeFilter.Add(".m4a");
-            picker.FileTypeFilter.Add(".aac");
-
-            if (App.MainWindow != null)
-            {
-                IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            }
-
-            var file = await picker.PickSingleFileAsync();
-            if (file != null)
-            {
-                bool ok = await _fckCensorService.ReplaceTrackWithFileAsync(CurrentTrack.Id, file.Path);
-                if (ok)
-                {
-                    UpdateFckCensorState();
-                    ShowToast("Трек успешно подменён (FckCensor)");
-                }
+                UpdateFckCensorState();
             }
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ReplaceCurrentTrackAsync] {ex.Message}");
-            ShowToast("Ошибка при выборе аудиофайла");
+            bool isEn = Loc?.CurrentLanguage == "en";
+            ShowToast(isEn ? "Failed to open replacement dialog" : "Не удалось открыть диалог подмены");
         }
     }
 
@@ -1391,7 +1444,10 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         if (ok)
         {
             UpdateFckCensorState();
-            ShowToast("Трек восстановлен к оригиналу");
+            bool isEn = Loc?.CurrentLanguage == "en";
+            ShowToast(Loc?["Fck_Toast_Restored"] is { } msg && msg != "Fck_Toast_Restored"
+                ? msg
+                : (isEn ? "Track restored to original" : "Трек восстановлен к оригиналу"));
         }
     }
 
@@ -1404,7 +1460,10 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
         if (ok)
         {
             UpdateFckCensorState();
-            ShowToast("Спасибо! Трек скоро будет добавлен в базу.");
+            bool isEn = Loc?.CurrentLanguage == "en";
+            ShowToast(Loc?["Fck_Toast_Reported"] is { } msg && msg != "Fck_Toast_Reported"
+                ? msg
+                : (isEn ? "Thank you! Track will be added soon." : "Спасибо! Трек скоро будет добавлен в базу."));
         }
     }
 
@@ -1556,38 +1615,11 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
         try
         {
-            var (streamUrl, quality) = await _musicService.GetTrackStreamInfoAsync(track.Id).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(streamUrl))
-            {
-                streamUrl = await _musicService.GetTrackDownloadUrlAsync(track.Id).ConfigureAwait(false);
-            }
-
-            if (string.IsNullOrWhiteSpace(streamUrl))
+            string? cleanName = await TrackMenuHelper.DownloadTrackToFileAsync(_musicService, track).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(cleanName))
             {
                 ShowToast(GetLocString("TrackToast_DownloadFailed", isEn ? "Failed to get download URL" : "Не удалось получить ссылку на трек"));
                 return;
-            }
-
-            string ext = string.Equals(quality?.Codec, "aac", StringComparison.OrdinalIgnoreCase) ? "m4a" : "mp3";
-            string rawName = $"{track.ArtistNames} - {track.FullTitle}.{ext}";
-            string cleanName = string.Join("_", rawName.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim();
-            if (string.IsNullOrWhiteSpace(cleanName)) cleanName = $"Track_{track.Id}.{ext}";
-
-            string downloadsFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string destDir = Path.Combine(downloadsFolder, "Downloads");
-            if (!Directory.Exists(destDir))
-            {
-                Directory.CreateDirectory(destDir);
-            }
-            string destPath = Path.Combine(destDir, cleanName);
-
-            using var httpClient = YandexBypassProxy.CreateHttpClient(TimeSpan.FromMinutes(2));
-            using var response = await httpClient.GetAsync(streamUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            await using (var fileStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                await response.Content.CopyToAsync(fileStream).ConfigureAwait(false);
             }
 
             string downloadTemplate = GetLocString("TrackToast_Downloaded", isEn ? "Downloaded to Downloads: {0}" : "Сохранено в Загрузки: {0}");
@@ -1715,9 +1747,9 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
 
         if (App.MainWindow?.Content?.XamlRoot == null) return;
 
-        string qualityInfo = CurrentQuality != null
-            ? $"{CurrentQuality.Codec?.ToUpperInvariant() ?? "MP3"} • {CurrentQuality.BitrateInKbps} kbps"
-            : (SelectedQualityPreference == AudioQualityPreference.AacPreferred ? "AAC (High Quality)" : "MP3 (320 kbps)");
+        string qualityInfo = CurrentQuality != null && !string.IsNullOrWhiteSpace(CurrentQuality.DisplayText)
+            ? CurrentQuality.DisplayText
+            : GetPreferenceDisplayName(SelectedQualityPreference);
 
         string albumInfo = track.Albums != null && track.Albums.Count > 0
             ? $"{track.Albums[0].Title}{(track.Albums[0].Year.HasValue ? $" ({track.Albums[0].Year})" : "")}"

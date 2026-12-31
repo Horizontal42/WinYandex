@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using YMusic.WinUI.Models;
 using YMusic.WinUI.Services.Interfaces;
@@ -33,7 +34,49 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
     }
 
     public IReadOnlyList<EqualizerBand> Bands => _bands;
-    public IReadOnlyList<EqualizerPreset> Presets => DefaultEqualizerPresets.Presets;
+    private readonly ObservableCollection<string> _presetNames = new();
+    public ReadOnlyObservableCollection<string> PresetNames { get; }
+    public IReadOnlyList<EqualizerPreset> Presets { get; private set; } = DefaultEqualizerPresets.Presets;
+
+    public bool IsUserPreset(string name) =>
+        Presets.Skip(DefaultEqualizerPresets.Presets.Count).Any(p => SameName(p.Name, name));
+
+    private static bool SameName(string left, string right) =>
+        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private bool CanAddPreset(string name) => !string.IsNullOrWhiteSpace(name) &&
+        name.Length <= 48 && !Presets.Any(p => SameName(p.Name, name));
+
+    public bool SaveCustomPreset(string name)
+    {
+        name = name.Trim();
+        if (!CanAddPreset(name)) return false;
+        var preset = new EqualizerPreset(name, _bands.Select(b => b.Gain).ToArray());
+        Presets = Presets.Append(preset).ToArray();
+        _presetNames.Add(name);
+        _currentPresetName = name;
+        EqualizerChanged?.Invoke(this, EventArgs.Empty);
+        SaveSettings();
+        return true;
+    }
+
+    public bool DeleteCustomPreset(string name)
+    {
+        if (!IsUserPreset(name)) return false;
+        var preset = Presets.First(p => SameName(p.Name, name));
+        Presets = Presets.Where(p => p != preset).ToArray();
+        if (SameName(_currentPresetName, name))
+        {
+            // Keep the audible curve even when its saved name is removed.
+            for (int i = 0; i < _bands.Count; i++) _customGains[i] = _bands[i].Gain;
+            _currentPresetName = "Custom";
+        }
+        _presetNames.Remove(preset.Name);
+        EqualizerChanged?.Invoke(this, EventArgs.Empty);
+        SaveSettings();
+        return true;
+    }
+
     public string CurrentPresetName => _currentPresetName;
 
     public event EventHandler? EqualizerChanged;
@@ -81,6 +124,8 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
         }
 
         LoadSettings();
+        foreach (var preset in Presets) _presetNames.Add(preset.Name);
+        PresetNames = new ReadOnlyObservableCollection<string>(_presetNames);
     }
 
     public void ApplyPreset(string presetName)
@@ -182,7 +227,14 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
         }
     }
 
+    private readonly object _writeLock = new();
+
     private void FlushSaveSettings()
+    {
+        lock (_writeLock) WriteSettings();
+    }
+
+    private void WriteSettings()
     {
         try
         {
@@ -193,6 +245,7 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
                 {
                     IsEnabled = _isEnabled,
                     PresetName = _currentPresetName,
+                    UserPresets = Presets.Skip(DefaultEqualizerPresets.Presets.Count).ToList(),
                     Gains = _bands.Select(b => double.IsFinite(b.Gain) ? Math.Clamp(b.Gain, -12.0, 12.0) : 0.0).ToList(),
                     CustomGains = _customGains.Select(g => double.IsFinite(g) ? Math.Clamp(g, -12.0, 12.0) : 0.0).ToList()
                 };
@@ -219,7 +272,13 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
             if (data == null) return;
 
             _isEnabled = data.IsEnabled;
-            _currentPresetName = data.PresetName ?? "Flat";
+            foreach (var preset in data.UserPresets ?? [])
+            {
+                if (preset?.Gains?.Count != _bands.Count || !CanAddPreset(preset.Name)) continue;
+                var gains = preset.Gains.Select(g => double.IsFinite(g) ? Math.Clamp(g, -12, 12) : 0).ToArray();
+                Presets = Presets.Append(new EqualizerPreset(preset.Name, gains)).ToArray();
+            }
+            _currentPresetName = Presets.FirstOrDefault(p => p.Name == data.PresetName)?.Name ?? "Flat";
 
             if (data.CustomGains != null && data.CustomGains.Count == _bands.Count)
             {
@@ -267,6 +326,7 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
         public bool IsEnabled { get; set; }
         public string? PresetName { get; set; }
         public List<double>? Gains { get; set; }
+        public List<EqualizerPreset>? UserPresets { get; set; }
         public List<double>? CustomGains { get; set; }
     }
 
@@ -274,8 +334,10 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
     {
         lock (_saveLock)
         {
-            _saveTimer?.Dispose();
+            if (_saveTimer == null) return;
+            _saveTimer.Dispose();
             _saveTimer = null;
         }
+        FlushSaveSettings();
     }
 }

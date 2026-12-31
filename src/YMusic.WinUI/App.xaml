@@ -46,6 +46,7 @@
             <converters:BoolToLikeMenuTextConverter x:Key="BoolToLikeMenuTextConverter" />
             <converters:BoolToTrackTitleBrushConverter x:Key="BoolToTrackTitleBrushConverter" />
             <converters:BoolToTrackHighlightBrushConverter x:Key="BoolToTrackHighlightBrushConverter" />
+            <converters:BoolToTrackHighlightBorderBrushConverter x:Key="BoolToTrackHighlightBorderBrushConverter" />
             <converters:BoolToPillBackgroundConverter x:Key="BoolToPillBackgroundConverter" />
             <converters:BoolToPillForegroundConverter x:Key="BoolToPillForegroundConverter" />
             <converters:BoolToPinGlyphConverter x:Key="BoolToPinGlyphConverter" />
@@ -184,9 +185,25 @@
             <Style x:Key="TrackRowListViewItemStyle" TargetType="ListViewItem">
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="Margin" Value="0,1" />
-                <Setter Property="MinHeight" Value="50" />
+                <Setter Property="MinHeight" Value="52" />
                 <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="helpers:CursorHelper.UseHandCursor" Value="True" />
+            </Style>
+
+            <!-- Subtle Track Row More ("...") Button revealed on row hover or keyboard focus -->
+            <Style x:Key="TrackMoreButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Opacity" Value="0" />
                 <Setter Property="helpers:CursorHelper.UseHandCursor" Value="True" />
             </Style>
 

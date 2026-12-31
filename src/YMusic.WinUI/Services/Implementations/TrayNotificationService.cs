@@ -781,6 +781,7 @@ public sealed class TrayNotificationService : ITrayNotificationService
                 _appWindow.Show();
             }
 
+            _shellWindow.OnRestoredFromTray();
             ForceForegroundWindow(_hWnd);
             _shellWindow.Activate();
         }
@@ -833,6 +834,8 @@ public sealed class TrayNotificationService : ITrayNotificationService
         if (_appWindow != null && _appWindow.IsVisible)
         {
             _appWindow.Hide();
+            _shellWindow?.OnMinimizedToTray();
+            TrimWorkingSetInBackground();
 
             if (!_hasShownMinimizeHint)
             {
@@ -842,6 +845,22 @@ public sealed class TrayNotificationService : ITrayNotificationService
                     _loc["Tray_MinimizedHint"]);
             }
         }
+    }
+
+    private static void TrimWorkingSetInBackground()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+                SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[TrayNotificationService] Memory trim skipped: {ex.Message}");
+            }
+        });
     }
 
     public void ExitApplication()
@@ -1324,6 +1343,10 @@ public sealed class TrayNotificationService : ITrayNotificationService
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);

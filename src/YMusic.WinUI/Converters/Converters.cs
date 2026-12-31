@@ -329,7 +329,7 @@ public sealed class BoolToTrackTitleBrushConverter : IValueConverter
 
 public sealed class BoolToTrackHighlightBrushConverter : IValueConverter
 {
-    private static readonly SolidColorBrush FallbackHighlightBrush = new(Windows.UI.Color.FromArgb(28, 255, 255, 255));
+    private static readonly SolidColorBrush FallbackHighlightBrush = new(Windows.UI.Color.FromArgb(20, 234, 179, 8));
     private static readonly SolidColorBrush TransparentBrush = new(Windows.UI.Color.FromArgb(0, 0, 0, 0));
     private static Windows.UI.Color _cachedAccentColor;
     private static SolidColorBrush? _cachedAccentHighlightBrush;
@@ -338,29 +338,65 @@ public sealed class BoolToTrackHighlightBrushConverter : IValueConverter
     {
         if (value is bool isCurrent && isCurrent)
         {
-            if (Application.Current.Resources.TryGetValue("SystemAccentColor", out var accentObj) && accentObj is Windows.UI.Color c)
+            if (Application.Current.Resources.TryGetValue("TrackActiveHighlightBrush", out var liveBrush) && liveBrush is Brush lb)
             {
-                if (_cachedAccentHighlightBrush == null || _cachedAccentColor != c)
-                {
-                    _cachedAccentColor = c;
-                    _cachedAccentHighlightBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(32, c.R, c.G, c.B));
-                }
-                return _cachedAccentHighlightBrush;
+                return lb;
             }
             if (Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var accentBrush) && accentBrush is SolidColorBrush scb)
             {
                 if (_cachedAccentHighlightBrush == null || _cachedAccentColor != scb.Color)
                 {
                     _cachedAccentColor = scb.Color;
-                    _cachedAccentHighlightBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(32, scb.Color.R, scb.Color.G, scb.Color.B));
+                    _cachedAccentHighlightBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(20, scb.Color.R, scb.Color.G, scb.Color.B));
                 }
                 return _cachedAccentHighlightBrush;
             }
-            if (Application.Current.Resources.TryGetValue("SubtleFillColorSecondaryBrush", out var brush) && brush is Brush b)
+            if (Application.Current.Resources.TryGetValue("SystemAccentColor", out var accentObj) && accentObj is Windows.UI.Color c)
             {
-                return b;
+                if (_cachedAccentHighlightBrush == null || _cachedAccentColor != c)
+                {
+                    _cachedAccentColor = c;
+                    _cachedAccentHighlightBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(20, c.R, c.G, c.B));
+                }
+                return _cachedAccentHighlightBrush;
             }
             return FallbackHighlightBrush;
+        }
+
+        return TransparentBrush;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, string language)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public sealed class BoolToTrackHighlightBorderBrushConverter : IValueConverter
+{
+    private static readonly SolidColorBrush FallbackBorderBrush = new(Windows.UI.Color.FromArgb(58, 234, 179, 8));
+    private static readonly SolidColorBrush TransparentBrush = new(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+    private static Windows.UI.Color _cachedAccentColor;
+    private static SolidColorBrush? _cachedAccentBorderBrush;
+
+    public object Convert(object value, Type targetType, object parameter, string language)
+    {
+        if (value is bool isCurrent && isCurrent)
+        {
+            if (Application.Current.Resources.TryGetValue("TrackActiveBorderBrush", out var liveBrush) && liveBrush is Brush lb)
+            {
+                return lb;
+            }
+            if (Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var accentBrush) && accentBrush is SolidColorBrush scb)
+            {
+                if (_cachedAccentBorderBrush == null || _cachedAccentColor != scb.Color)
+                {
+                    _cachedAccentColor = scb.Color;
+                    _cachedAccentBorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(58, scb.Color.R, scb.Color.G, scb.Color.B));
+                }
+                return _cachedAccentBorderBrush;
+            }
+            return FallbackBorderBrush;
         }
 
         return TransparentBrush;

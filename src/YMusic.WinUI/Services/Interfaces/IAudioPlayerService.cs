@@ -6,6 +6,9 @@ namespace YMusic.WinUI.Services.Interfaces;
 
 public interface IAudioPlayerService : IDisposable
 {
+    double PlaybackRate { get; set; }
+    Task<IReadOnlyList<Windows.Devices.Enumeration.DeviceInformation>> GetAudioOutputDevicesAsync();
+    bool IsPreviousTrackTransition { get; }
     Track? CurrentTrack { get; }
     event EventHandler? AudioDiagnosticsChanged;
     string GetAudioDiagnostics(bool english);
@@ -44,6 +47,15 @@ public interface IAudioPlayerService : IDisposable
 
     Task PlayTrackAsync(Track track, IEnumerable<Track>? newQueue = null);
     Task PlayQueueAsync(IEnumerable<Track> queue, int startIndex = 0);
+    IReadOnlyList<QueueEntry> UpcomingQueue { get; }
+    IReadOnlyList<Track> PlayHistory { get; }
+    event EventHandler? PlayHistoryChanged;
+    Task PlayQueueEntryAsync(QueueEntry entry);
+    void RemoveFromQueue(int index);
+    void MoveQueueItem(int oldIndex, int newIndex);
+    void ClearUpcomingQueue();
+    void SetSleepGain(double gain);
+    bool PauseAtTrackEnd { get; set; }
     void AppendToQueue(IEnumerable<Track> tracks);
     void PlayNext(Track track);
     void ReplaceUpcomingQueue(IEnumerable<Track> newUpcomingTracks);

@@ -41,7 +41,10 @@
 
         <!-- TitleBar -->
         <TitleBar x:Name="AppTitleBar"
-                  Title="WinYandex">
+                  Title="WinYandex"
+                  IsBackButtonVisible="True"
+                  IsBackButtonEnabled="False"
+                  BackRequested="AppTitleBar_BackRequested">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/Square44x44Logo.png" />
             </TitleBar.IconSource>
@@ -150,7 +153,7 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
-                <Frame x:Name="ContentFrame" Grid.Row="1">
+                <Frame x:Name="ContentFrame" IsNavigationStackEnabled="False" Grid.Row="1">
                     <Frame.ContentTransitions>
                         <TransitionCollection>
                             <NavigationThemeTransition />

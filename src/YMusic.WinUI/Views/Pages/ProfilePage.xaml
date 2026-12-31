@@ -186,7 +186,7 @@
                             <PersonPicture Width="80"
                                            Height="80"
                                            DisplayName="{x:Bind ViewModel.User.DisplayName, Mode=OneWay}"
-                                           ProfilePicture="{x:Bind ViewModel.User.AvatarUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}" />
+                                           ProfilePicture="{x:Bind ViewModel.User.AvatarUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=160}" />
                         </Border>
 
                         <!-- User Info -->
@@ -431,6 +431,24 @@
                                           OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
                                           OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
                                           VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="16,12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Header="{x:Bind ViewModel.OutputDeviceLabel, Mode=OneWay}"
+                                      Loaded="OutputDevices_Loaded" HorizontalAlignment="Stretch"
+                                      ItemsSource="{x:Bind ViewModel.OutputOptions, Mode=OneWay}" DisplayMemberPath="Name"
+                                      SelectedItem="{x:Bind ViewModel.SelectedOutput, Mode=TwoWay}" />
+                            <Button Grid.Column="1" VerticalAlignment="Bottom"
+                                    Command="{x:Bind ViewModel.RefreshDevicesCommand}"
+                                    Content="{x:Bind ViewModel.RefreshDevicesText, Mode=OneWay}" />
                         </Grid>
                     </Border>
 
@@ -892,33 +910,137 @@
                     </Border>
 
                     <!-- FckCensor Card -->
-                    <Border Padding="18,16" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="6" Margin="0,0,16,0">
-                                <TextBlock Text="{x:Bind ViewModel.FckCensorTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" />
-                                <TextBlock Text="{x:Bind ViewModel.FckCensorDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <HyperlinkButton Command="{x:Bind ViewModel.OpenFckCensorRepoCommand}"
-                                                 Padding="0"
-                                                 Margin="0,2,0,0"
-                                                 helpers:CursorHelper.UseHandCursor="True">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE8A7;" FontSize="11" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-                                        <TextBlock Text="{x:Bind ViewModel.FckCensorAuthorCreditText, Mode=OneWay}"
-                                                   FontSize="12"
+                    <Border Padding="16,12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Spacing="12">
+                            <!-- Main Switch Row -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4" Margin="0,0,16,0">
+                                    <TextBlock Text="{x:Bind ViewModel.FckCensorTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind ViewModel.FckCensorDesc, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    <HyperlinkButton Command="{x:Bind ViewModel.OpenFckCensorRepoCommand}"
+                                                     Padding="0"
+                                                     Margin="0,2,0,0"
+                                                     helpers:CursorHelper.UseHandCursor="True">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <FontIcon Glyph="&#xE8A7;" FontSize="11" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                            <TextBlock Text="{x:Bind ViewModel.FckCensorAuthorCreditText, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        </StackPanel>
+                                    </HyperlinkButton>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.IsFckCensorEnabled, Mode=TwoWay}"
+                                              OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
+                                              OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
+                                              VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.6" />
+
+                            <!-- Live Database Counters -->
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0"
+                                        Padding="12,8"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.FckRemoteCountText, Mode=OneWay}"
+                                                   FontSize="18"
+                                                   FontWeight="Bold"
                                                    Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.FckRemoteCountLabel, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1" />
                                     </StackPanel>
-                                </HyperlinkButton>
+                                </Border>
+
+                                <Border Grid.Column="1"
+                                        Padding="12,8"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.FckLocalCountText, Mode=OneWay}"
+                                                   FontSize="18"
+                                                   FontWeight="Bold"
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.FckLocalCountLabel, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="2"
+                                        Padding="12,8"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.FckExceptionsCountText, Mode=OneWay}"
+                                                   FontSize="18"
+                                                   FontWeight="Bold"
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.FckExceptionsCountLabel, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Database Management Actions -->
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Command="{x:Bind ViewModel.RefreshFckCensorDatabaseCommand}"
+                                        IsEnabled="{x:Bind ViewModel.CanRefreshFckDb, Mode=OneWay}"
+                                        Height="34"
+                                        Padding="14,0"
+                                        CornerRadius="8"
+                                        helpers:CursorHelper.UseHandCursor="True">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <ProgressRing Width="14"
+                                                      Height="14"
+                                                      IsActive="{x:Bind ViewModel.IsRefreshingFckDb, Mode=OneWay}"
+                                                      Visibility="{x:Bind ViewModel.IsRefreshingFckDb, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <FontIcon Glyph="&#xE72C;"
+                                                  FontSize="12"
+                                                  Visibility="{x:Bind ViewModel.CanRefreshFckDb, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <TextBlock Text="{x:Bind ViewModel.FckRefreshDbButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Command="{x:Bind ViewModel.ClearFckCensorLocalDatabaseCommand}"
+                                        IsEnabled="{x:Bind ViewModel.HasFckLocalData, Mode=OneWay}"
+                                        Height="34"
+                                        Padding="14,0"
+                                        CornerRadius="8"
+                                        helpers:CursorHelper.UseHandCursor="True">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE74D;" FontSize="12" />
+                                        <TextBlock Text="{x:Bind ViewModel.FckClearLocalDbButtonText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          IsOn="{x:Bind ViewModel.IsFckCensorEnabled, Mode=TwoWay}"
-                                          OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
-                                          OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
-                                          VerticalAlignment="Center" />
-                        </Grid>
+                        </StackPanel>
                     </Border>
 
                     <!-- Slopless AI Music Filter Card -->
@@ -1530,18 +1652,18 @@
                                 <StackPanel Spacing="12">
                                     <TextBlock Text="{x:Bind ViewModel.PlayerModularTitle, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" />
 
-                                    <!-- Show Lyrics Button -->
+                                    <!-- Show Queue Button -->
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Spacing="2" Margin="0,0,16,0">
-                                            <TextBlock Text="{x:Bind ViewModel.ShowLyricsTitle, Mode=OneWay}" FontSize="12.5" />
-                                            <TextBlock Text="{x:Bind ViewModel.ShowLyricsDesc, Mode=OneWay}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="{x:Bind ViewModel.ShowQueueTitle, Mode=OneWay}" FontSize="12.5" />
+                                            <TextBlock Text="{x:Bind ViewModel.ShowQueueDesc, Mode=OneWay}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </StackPanel>
                                         <ToggleSwitch Grid.Column="1"
-                                                      IsOn="{x:Bind ViewModel.IsShowLyricsButtonEnabled, Mode=TwoWay}"
+                                                      IsOn="{x:Bind ViewModel.IsShowQueueButtonEnabled, Mode=TwoWay}"
                                                       OnContent="{x:Bind ViewModel.SwitchEnabledText, Mode=OneWay}"
                                                       OffContent="{x:Bind ViewModel.SwitchDisabledText, Mode=OneWay}"
                                                       VerticalAlignment="Center" />
@@ -1984,11 +2106,12 @@
                                             <TextBlock Text="{x:Bind ViewModel.UpdateSectionTitle, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                                         </Border>
                                     </StackPanel>
-                                    <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
-                                        <TextBlock Text="{x:Bind ViewModel.UpdateReleaseNotes, Mode=OneWay}"
-                                                   FontSize="12"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                   TextWrapping="Wrap" />
+                                    <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                                        <RichTextBlock helpers:MarkdownTextHelper.Markdown="{x:Bind ViewModel.UpdateReleaseNotes, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       TextWrapping="Wrap"
+                                                       IsTextSelectionEnabled="True" />
                                     </ScrollViewer>
                                 </StackPanel>
 

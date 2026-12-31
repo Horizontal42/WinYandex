@@ -13,6 +13,7 @@ namespace YMusic.WinUI.Views.Controls;
 
 public sealed partial class LyricLineControl : UserControl
 {
+    public ViewModels.PlayerBarViewModel Player => App.GetService<ViewModels.PlayerBarViewModel>();
     private LyricLine? _line;
     private Storyboard? _currentStoryboard;
     private bool _isPointerOver;
@@ -107,7 +108,7 @@ public sealed partial class LyricLineControl : UserControl
             SectionBadgeTextBlock.Text = _line.SectionBadgeText;
             SectionBadgeIcon.Visibility = _line.HasSinger ? Visibility.Visible : Visibility.Collapsed;
             SectionBadgeBorder.Visibility = Visibility.Visible;
-            SectionBadgeBorder.Margin = _line.IsSectionHeader ? new Thickness(0) : new Thickness(0, 0, 0, 6);
+            SectionBadgeBorder.Margin = new Thickness(20, 0, 0, _line.IsSectionHeader ? 0 : 8);
         }
         else
         {

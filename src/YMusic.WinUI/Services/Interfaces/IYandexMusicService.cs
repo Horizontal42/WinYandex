@@ -74,6 +74,7 @@ public interface IYandexMusicService
 
     Task<string?> GetTrackDownloadUrlAsync(string trackId, CancellationToken cancellationToken = default);
     Task<(string? Url, StreamAudioQuality? Quality)> GetTrackStreamInfoAsync(string trackId, CancellationToken cancellationToken = default);
+    Task<(string? Url, StreamAudioQuality? Quality)> GetTrackStreamInfoAsync(string trackId, AudioQualityPreference? overridePreference, CancellationToken cancellationToken = default);
 
     Task<RotorStationResult?> StartRotorSessionAsync(IEnumerable<string> seeds, CancellationToken cancellationToken = default);
     Task<RotorStationResult?> GetRotorSessionTracksAsync(string radioSessionId, IEnumerable<string> queueTrackIds, CancellationToken cancellationToken = default);

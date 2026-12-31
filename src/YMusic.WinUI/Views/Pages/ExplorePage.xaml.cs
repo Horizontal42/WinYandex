@@ -299,6 +299,7 @@ public sealed partial class ExplorePage : Page
 
     private void DetailBackButton_Click(object sender, RoutedEventArgs e)
     {
+        if (App.GetService<YMusic.WinUI.Services.Interfaces.INavigationService>().GoBack()) return;
         AnimateToBrowse(() =>
         {
             ViewModel.CloseDetailCommand.Execute(null);

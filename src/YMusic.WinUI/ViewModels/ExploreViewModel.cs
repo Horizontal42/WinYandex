@@ -21,8 +21,11 @@ public sealed partial class ExploreViewModel : BaseViewModel
     public BulkObservableCollection<Playlist> PersonalPlaylists { get; } = new();
     public BulkObservableCollection<Playlist> EditorialPlaylists { get; } = new();
     public BulkObservableCollection<Album> NewReleases { get; } = new();
+    public BulkObservableCollection<Album> UpcomingReleases { get; } = new();
     public BulkObservableCollection<Track> ChartTracks { get; } = new();
     public BulkObservableCollection<Track> DetailTracks { get; } = new();
+
+    public bool HasUpcomingReleases => UpcomingReleases.Count > 0;
     private readonly List<Track> _allDetailTracks = new();
     private CancellationTokenSource? _detailFilterCts;
 
@@ -113,6 +116,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
     public string HeaderSubtitle => GetLoc("Explore_Subtitle", Loc?.CurrentLanguage == "en" ? "Personal mixes, curated playlists, fresh albums & charts from Yandex" : "Персональные миксы, плейлисты редакции, свежие релизы и чарты Яндекса");
     public string PersonalPlaylistsTitle => GetLoc("Explore_PickedForYou", Loc?.CurrentLanguage == "en" ? "Made For You" : "Собрано для вас");
     public string NewReleasesTitle => GetLoc("Explore_NewReleases", Loc?.CurrentLanguage == "en" ? "New Releases & Albums" : "Новые релизы и альбомы");
+    public string UpcomingReleasesTitle => GetLoc("Explore_UpcomingReleases", Loc?.CurrentLanguage == "en" ? "Coming Soon · Pre-saves" : "Скоро выйдут · Пресейвы");
     public string EditorialPlaylistsTitle => GetLoc("Explore_PopularPlaylists", Loc?.CurrentLanguage == "en" ? "Popular Playlists" : "Популярные плейлисты");
     public string ChartTitle => GetLoc("Explore_TopChart", Loc?.CurrentLanguage == "en" ? "Top Chart" : "Чарт");
     public string ErrorTitle => Loc?.CurrentLanguage == "en" ? "Explore Error" : "Ошибка";
@@ -142,7 +146,12 @@ public sealed partial class ExploreViewModel : BaseViewModel
         OnPropertyChanged(nameof(HeaderSubtitle));
         OnPropertyChanged(nameof(PersonalPlaylistsTitle));
         OnPropertyChanged(nameof(NewReleasesTitle));
+        OnPropertyChanged(nameof(UpcomingReleasesTitle));
         OnPropertyChanged(nameof(EditorialPlaylistsTitle));
+        foreach (var a in NewReleases) a.RefreshLocalizedProperties();
+        foreach (var a in UpcomingReleases) a.RefreshLocalizedProperties();
+        foreach (var t in ChartTracks) t.RefreshLocalizedProperties();
+        foreach (var t in DetailTracks) t.RefreshLocalizedProperties();
         OnPropertyChanged(nameof(ChartTitle));
         OnPropertyChanged(nameof(ErrorTitle));
         OnPropertyChanged(nameof(WaveOnAirBadgeText));
@@ -322,13 +331,17 @@ public sealed partial class ExploreViewModel : BaseViewModel
                 EditorialPlaylists.ReplaceAll(editorial);
 
                 foreach (var a in albums) a.IsLiked = _musicService.IsAlbumLiked(a.Id);
-                NewReleases.ReplaceAll(albums);
+                var released = albums.Where(a => !a.IsPreSave).ToList();
+                var upcoming = albums.Where(a => a.IsPreSave).ToList();
+                NewReleases.ReplaceAll(released);
+                UpcomingReleases.ReplaceAll(upcoming);
+                OnPropertyChanged(nameof(HasUpcomingReleases));
 
                 ChartTracks.ReplaceAll(chart);
 
                 _playbackCoordinator.Sync(ChartTracks);
                 HasLoaded = true;
-                System.Diagnostics.Debug.WriteLine($"[Explore] Personal: {PersonalPlaylists.Count}, Editorial: {EditorialPlaylists.Count}, Albums: {NewReleases.Count}, Chart: {ChartTracks.Count}");
+                System.Diagnostics.Debug.WriteLine($"[Explore] Personal: {PersonalPlaylists.Count}, Editorial: {EditorialPlaylists.Count}, Albums: {NewReleases.Count}, Upcoming: {UpcomingReleases.Count}, Chart: {ChartTracks.Count}");
             });
         }
         catch (Exception ex)
@@ -354,6 +367,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
         if (playlist == null) return;
         if (IsDetailOpen && ActivePlaylist != null && ActivePlaylist.Uid == playlist.Uid && ActivePlaylist.Kind == playlist.Kind) return;
 
+        App.GetService<INavigationService>().Record(new NavigationEntry("ExplorePlaylist", playlist.Uid, playlist.Kind, playlist.Title));
         ActivePlaylist = playlist;
         ActiveAlbum = null;
         DetailTitle = playlist.Title;
@@ -457,6 +471,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
         if (album == null) return;
         if (IsDetailOpen && ActiveAlbum != null && ActiveAlbum.Id == album.Id) return;
 
+        App.GetService<INavigationService>().Record(new NavigationEntry("ExploreAlbum", album.Id, Title: album.Title));
         ActiveAlbum = album;
         ActivePlaylist = null;
         DetailTitle = album.Title;
@@ -534,7 +549,10 @@ public sealed partial class ExploreViewModel : BaseViewModel
     [RelayCommand]
     public void CloseDetail()
     {
+        App.GetService<INavigationService>().Record(new NavigationEntry("Explore"));
+        Interlocked.Increment(ref _detailLoadGeneration);
         IsDetailOpen = false;
+        IsLoadingDetail = false;
         ActivePlaylist = null;
         ActiveAlbum = null;
         DetailTracks.Clear();
@@ -765,6 +783,8 @@ public sealed partial class ExploreViewModel : BaseViewModel
             }
             var inNew = NewReleases.FirstOrDefault(a => a.Id == e.AlbumId);
             if (inNew != null) inNew.IsLiked = e.IsLiked;
+            var inUpcoming = UpcomingReleases.FirstOrDefault(a => a.Id == e.AlbumId);
+            if (inUpcoming != null) inUpcoming.IsLiked = e.IsLiked;
         });
     }
 

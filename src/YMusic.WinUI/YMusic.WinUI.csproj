@@ -22,7 +22,7 @@
     <EnableMsixTooling>false</EnableMsixTooling>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <NoWarn>$(NoWarn);MVVMTK0045</NoWarn>
   </PropertyGroup>
@@ -92,6 +92,15 @@
     <PublishReadyToRun>False</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
+
+  <!-- WinUI copies XBF files to OutputPath, while the managed binaries go to OutDir.
+       A redirected build must not overwrite the markup of an existing Debug build. -->
+  <Target Name="AlignWinUIOutputDirectory" BeforeTargets="PrepareForBuild;Prep_ComputeProcessXamlFiles"
+          Condition="'$(OutDir)' != '' and '$(OutDir)' != '$(OutputPath)'">
+    <PropertyGroup>
+      <OutputPath>$([MSBuild]::EnsureTrailingSlash('$(OutDir)'))</OutputPath>
+    </PropertyGroup>
+  </Target>
 
   <!-- Ensure PRI file is copied as resources.pri for unpackaged WinUI 3 execution -->
   <Target Name="CopyPriToPublish" AfterTargets="Publish">

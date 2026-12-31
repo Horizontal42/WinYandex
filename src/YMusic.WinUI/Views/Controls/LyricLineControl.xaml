@@ -29,8 +29,8 @@
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1"
                 CornerRadius="8"
-                Padding="10,4"
-                Margin="4,4,0,6"
+                Padding="12,4"
+                Margin="20,0,0,8"
                 Visibility="Collapsed">
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <FontIcon x:Name="SectionBadgeIcon"
@@ -81,12 +81,12 @@
                     <!-- Karaoke Lyric Text Line -->
                     <TextBlock x:Name="LineTextBlock"
                                Grid.Column="0"
-                               FontSize="26"
+                               FontSize="{x:Bind Player.LyricsFontSize, Mode=OneWay}"
                                FontWeight="SemiBold"
                                Foreground="#FFFFFF"
                                Opacity="0.45"
                                TextWrapping="Wrap"
-                               LineHeight="40"
+                               LineHeight="{x:Bind Player.LyricsLineHeight, Mode=OneWay}"
                                VerticalAlignment="Center" />
 
                     <!-- Subtle Timestamp (Cleanly aligned inside the pill on the right) -->

@@ -32,7 +32,7 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
         _musicService.LikedTracksLoaded += (_, _) => UpdateAll();
         _musicService.TrackDislikeChanged += OnTrackDislikeChanged;
         _musicService.DislikedTracksLoaded += (_, _) => UpdateAll();
-        _fckCensorService.TrackReplacementChanged += (_, _) => UpdateAll();
+        _fckCensorService.TrackReplacementChanged += (_, _) => UpdateAll(refreshSpoofs: true);
         _audioCacheService.CacheUpdated += (_, _) => UpdateAll();
     }
 
@@ -63,7 +63,9 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
         }
     }
 
-    public void Sync(IEnumerable<Track>? collection = null)
+    public void Sync(IEnumerable<Track>? collection = null) => SyncInternal(collection, refreshSpoofs: false);
+
+    private void SyncInternal(IEnumerable<Track>? collection, bool refreshSpoofs)
     {
         void ApplyTo(IEnumerable<Track> tracks, string? currentId, bool isPlaying)
         {
@@ -89,10 +91,17 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
                 {
                     track.IsDisliked = isDisliked;
                 }
-                bool isReplaced = _fckCensorService.IsReplaced(track.Id);
-                if (track.IsReplaced != isReplaced)
+                if (refreshSpoofs)
                 {
-                    track.IsReplaced = isReplaced;
+                    track.RefreshReplacedStatus();
+                }
+                else
+                {
+                    bool isReplaced = _fckCensorService.IsReplaced(track.Id);
+                    if (track.IsReplaced != isReplaced)
+                    {
+                        track.IsReplaced = isReplaced;
+                    }
                 }
                 bool isCached = _audioCacheService.IsTrackCached(track.Id);
                 if (track.IsCached != isCached)
@@ -224,8 +233,15 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
         }
     }
 
-    private void UpdateAll()
+    private int _pendingSpoofRefresh;
+
+    private void UpdateAll(bool refreshSpoofs = false)
     {
+        if (refreshSpoofs)
+        {
+            Interlocked.Exchange(ref _pendingSpoofRefresh, 1);
+        }
+
         if (Interlocked.CompareExchange(ref _pendingFullUpdate, 1, 0) != 0)
         {
             return;
@@ -235,7 +251,8 @@ public sealed class TrackPlaybackCoordinator : ITrackPlaybackCoordinator
         void Run()
         {
             Interlocked.Exchange(ref _pendingFullUpdate, 0);
-            Sync();
+            bool doSpoofs = Interlocked.Exchange(ref _pendingSpoofRefresh, 0) != 0;
+            SyncInternal(null, doSpoofs);
         }
         if (dispatcher != null && !dispatcher.HasThreadAccess)
         {

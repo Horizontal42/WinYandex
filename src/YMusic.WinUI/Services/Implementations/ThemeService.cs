@@ -44,6 +44,11 @@ public sealed class ThemeService : IThemeService
     private readonly SolidColorBrush _applicationPageBackgroundThemeBrush = new(ParseHex("#FF121215"));
     private readonly SolidColorBrush _layerFillColorDefaultBrush = new(ParseHex("#FF16161A"));
 
+    // Persistent Active Track Row Brushes (soft tint + subtle border, adapted to Light/Dark/OLED/Custom)
+    private readonly SolidColorBrush _trackActiveHighlightBrush = new(Color.FromArgb(20, 234, 179, 8));
+    private readonly SolidColorBrush _trackActiveBorderBrush = new(Color.FromArgb(58, 234, 179, 8));
+    private bool _isLightTheme;
+
     public IReadOnlyList<AccentPreset> AvailableAccents { get; } = new List<AccentPreset>
     {
         new("Янтарный мёд", "Warm Amber", "#FFEAB308", "amber"),
@@ -179,6 +184,7 @@ public sealed class ThemeService : IThemeService
             _accentTextFillColorPrimaryBrush.Color = light1;
             _textOnAccentFillColorPrimaryBrush.Color = textOnAccent;
             _textOnAccentFillColorSecondaryBrush.Color = textOnAccentSec;
+            UpdateTrackHighlightBrushes(baseColor);
 
             // Update Color values in Application resources & ThemeDictionaries
             var res = Application.Current.Resources;
@@ -241,6 +247,7 @@ public sealed class ThemeService : IThemeService
                     "Default" => ElementTheme.Default,
                     _ => ElementTheme.Dark
                 };
+                _isLightTheme = ResolveIsLightTheme(elemTheme);
 
                 Color bgCol = ParseHex(custom.BackgroundColor);
                 Color cardCol = ParseHex(custom.CardColor);
@@ -255,6 +262,10 @@ public sealed class ThemeService : IThemeService
                 if (!string.IsNullOrWhiteSpace(custom.AccentColor))
                 {
                     ApplyAccentColorInternal(custom.AccentColor, saveSetting: false);
+                }
+                else
+                {
+                    UpdateTrackHighlightBrushes(_accentFillColorDefaultBrush.Color);
                 }
 
                 var res = Application.Current.Resources;
@@ -307,6 +318,7 @@ public sealed class ThemeService : IThemeService
                 "Default" => ElementTheme.Default,
                 _ => ElementTheme.Dark
             };
+            _isLightTheme = ResolveIsLightTheme(standardElemTheme);
 
             Color standardBgCol = ParseHex(themePreset.BackgroundHex);
             Color standardCardCol = ParseHex(themePreset.CardHex);
@@ -550,7 +562,41 @@ public sealed class ThemeService : IThemeService
         dict["SolidBackgroundFillColorBaseBrush"] = _solidBackgroundFillColorBaseBrush;
         dict["ApplicationPageBackgroundThemeBrush"] = _applicationPageBackgroundThemeBrush;
         dict["LayerFillColorDefaultBrush"] = _layerFillColorDefaultBrush;
+        dict["TrackActiveHighlightBrush"] = _trackActiveHighlightBrush;
+        dict["TrackActiveBorderBrush"] = _trackActiveBorderBrush;
         dict["NavigationViewContentBackground"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    }
+
+    private static bool ResolveIsLightTheme(ElementTheme elemTheme)
+    {
+        if (elemTheme == ElementTheme.Light) return true;
+        if (elemTheme == ElementTheme.Dark) return false;
+        try
+        {
+            return Application.Current.RequestedTheme == ApplicationTheme.Light;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void UpdateTrackHighlightBrushes(Color baseColor)
+    {
+        double luminance = (0.299 * baseColor.R) + (0.587 * baseColor.G) + (0.114 * baseColor.B);
+        if (_isLightTheme)
+        {
+            // Slightly deepen bright accents on light surfaces so active row tint & border stay crisp
+            Color tintColor = luminance > 165 ? Darken(baseColor, 0.22) : baseColor;
+            _trackActiveHighlightBrush.Color = Color.FromArgb(22, tintColor.R, tintColor.G, tintColor.B);
+            _trackActiveBorderBrush.Color = Color.FromArgb(64, tintColor.R, tintColor.G, tintColor.B);
+        }
+        else
+        {
+            Color borderColor = Lighten(baseColor, 0.14);
+            _trackActiveHighlightBrush.Color = Color.FromArgb(20, baseColor.R, baseColor.G, baseColor.B);
+            _trackActiveBorderBrush.Color = Color.FromArgb(58, borderColor.R, borderColor.G, borderColor.B);
+        }
     }
 
     private static void UpdateColorsInDict(ResourceDictionary dict, Color baseColor, Color light1, Color light2, Color light3, Color dark1, Color dark2, Color dark3)

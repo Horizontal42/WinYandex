@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Globalization;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -196,6 +197,64 @@ public sealed partial class Album : ObservableObject
     }
 
     [JsonIgnore]
+    public string FormattedShortReleaseDate
+    {
+        get
+        {
+            bool isEn = false;
+            try { isEn = App.Loc?.CurrentLanguage == "en"; } catch { }
+            var culture = isEn ? CultureInfo.GetCultureInfo("en-US") : CultureInfo.GetCultureInfo("ru-RU");
+
+            DateTime? exactDate = null;
+            if (!string.IsNullOrWhiteSpace(ReleaseDate))
+            {
+                if (DateTimeOffset.TryParse(ReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+                {
+                    exactDate = dto.LocalDateTime;
+                }
+                else if (DateTimeOffset.TryParse(ReleaseDate, out var dtoFallback))
+                {
+                    exactDate = dtoFallback.LocalDateTime;
+                }
+                else if (DateTime.TryParse(ReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+                {
+                    exactDate = dt;
+                }
+            }
+
+            if (exactDate.HasValue)
+            {
+                var dt = exactDate.Value;
+                if (dt.Year == DateTime.Today.Year)
+                {
+                    return dt.ToString(isEn ? "MMM d" : "d MMM", culture);
+                }
+                return dt.ToString(isEn ? "MMM d, yyyy" : "d MMM yyyy", culture);
+            }
+
+            if (Year.HasValue && Year.Value > 0)
+            {
+                return Year.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            return string.Empty;
+        }
+    }
+
+    public void RefreshLocalizedProperties()
+    {
+        OnPropertyChanged(nameof(PinnedBadgeText));
+        OnPropertyChanged(nameof(PreSaveBadgeText));
+        OnPropertyChanged(nameof(FormattedReleaseDate));
+        OnPropertyChanged(nameof(FormattedShortReleaseDate));
+        OnPropertyChanged(nameof(PlayActionText));
+        OnPropertyChanged(nameof(LikeActionText));
+        OnPropertyChanged(nameof(ActionTooltip));
+        OnPropertyChanged(nameof(FormattedTrackCount));
+        OnPropertyChanged(nameof(FormattedYearAndTracks));
+    }
+
+    [JsonIgnore]
     public string PlayActionText
     {
         get
@@ -255,8 +314,22 @@ public sealed partial class Album : ObservableObject
     [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public long Id { get; set; }
 
+    private string _title = string.Empty;
+
     [JsonPropertyName("title")]
-    public string Title { get; set; } = string.Empty;
+    public string Title
+    {
+        get
+        {
+            var spoof = AlbumSpoofGetter?.Invoke(Id);
+            if (!string.IsNullOrWhiteSpace(spoof?.Title))
+            {
+                return spoof.Title;
+            }
+            return _title;
+        }
+        set => _title = value;
+    }
 
     private int? _year;
     private string? _releaseDate;
@@ -277,7 +350,15 @@ public sealed partial class Album : ObservableObject
     [JsonPropertyName("releaseDate")]
     public string? ReleaseDate
     {
-        get => _releaseDate;
+        get
+        {
+            var spoof = AlbumSpoofGetter?.Invoke(Id);
+            if (!string.IsNullOrWhiteSpace(spoof?.ReleaseDate))
+            {
+                return spoof.ReleaseDate;
+            }
+            return _releaseDate;
+        }
         set
         {
             _releaseDate = value;
@@ -286,24 +367,77 @@ public sealed partial class Album : ObservableObject
     }
 
     [JsonIgnore]
+    public bool IsVirtual => AlbumSpoofGetter?.Invoke(Id)?.IsVirtual ?? false;
+
+    [JsonIgnore]
     public DateTime? ParsedReleaseDate
     {
         get
         {
-            if (_parsedReleaseDateComputed) return _cachedParsedReleaseDate;
-            _parsedReleaseDateComputed = true;
-            if (!string.IsNullOrWhiteSpace(_releaseDate) && DateTime.TryParse(_releaseDate, out var dt))
+            string? effectiveReleaseDate = ReleaseDate;
+            if (_parsedReleaseDateComputed && string.Equals(effectiveReleaseDate, _releaseDate, StringComparison.Ordinal))
             {
-                _cachedParsedReleaseDate = dt;
-                return dt;
+                return _cachedParsedReleaseDate;
             }
+            if (!string.IsNullOrWhiteSpace(effectiveReleaseDate))
+            {
+                if (DateTimeOffset.TryParse(effectiveReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto))
+                {
+                    if (string.Equals(effectiveReleaseDate, _releaseDate, StringComparison.Ordinal))
+                    {
+                        _cachedParsedReleaseDate = dto.UtcDateTime;
+                        _parsedReleaseDateComputed = true;
+                    }
+                    return dto.UtcDateTime;
+                }
+                if (DateTimeOffset.TryParse(effectiveReleaseDate, out var dtoLocal))
+                {
+                    if (string.Equals(effectiveReleaseDate, _releaseDate, StringComparison.Ordinal))
+                    {
+                        _cachedParsedReleaseDate = dtoLocal.UtcDateTime;
+                        _parsedReleaseDateComputed = true;
+                    }
+                    return dtoLocal.UtcDateTime;
+                }
+                if (DateTime.TryParse(effectiveReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dt))
+                {
+                    if (string.Equals(effectiveReleaseDate, _releaseDate, StringComparison.Ordinal))
+                    {
+                        _cachedParsedReleaseDate = dt;
+                        _parsedReleaseDateComputed = true;
+                    }
+                    return dt;
+                }
+                if (DateTime.TryParse(effectiveReleaseDate, out var dtLocal))
+                {
+                    if (string.Equals(effectiveReleaseDate, _releaseDate, StringComparison.Ordinal))
+                    {
+                        _cachedParsedReleaseDate = dtLocal;
+                        _parsedReleaseDateComputed = true;
+                    }
+                    return dtLocal;
+                }
+            }
+            _parsedReleaseDateComputed = true;
             if (_year.HasValue && _year.Value > 0)
             {
-                _cachedParsedReleaseDate = new DateTime(_year.Value, 1, 1);
+                _cachedParsedReleaseDate = new DateTime(_year.Value, 1, 1, 0, 0, 0, DateTimeKind.Utc);
                 return _cachedParsedReleaseDate;
             }
             _cachedParsedReleaseDate = null;
             return null;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasExactReleaseDate
+    {
+        get
+        {
+            string? effectiveReleaseDate = ReleaseDate;
+            return !string.IsNullOrWhiteSpace(effectiveReleaseDate) &&
+                (DateTimeOffset.TryParse(effectiveReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _) ||
+                 DateTime.TryParse(effectiveReleaseDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out _));
         }
     }
 
@@ -326,8 +460,22 @@ public sealed partial class Album : ObservableObject
     }
     private string? _coverUri;
 
+    private List<Artist> _artists = new();
+
     [JsonPropertyName("artists")]
-    public List<Artist> Artists { get; set; } = new();
+    public List<Artist> Artists
+    {
+        get
+        {
+            var spoof = AlbumSpoofGetter?.Invoke(Id);
+            if (spoof?.Artists is { Count: > 0 })
+            {
+                return spoof.Artists;
+            }
+            return _artists;
+        }
+        set => _artists = value ?? new();
+    }
 
     [JsonPropertyName("trackCount")]
     public int TrackCount { get; set; }
@@ -406,7 +554,17 @@ public sealed partial class Album : ObservableObject
             return null;
         }
 
-        string formatted = CoverUri.Replace("%%", $"{size}x{size}");
+        string trimmed = CoverUri.Trim();
+        if (trimmed.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+        if (Path.IsPathRooted(trimmed) && File.Exists(trimmed))
+        {
+            return new Uri(trimmed).AbsoluteUri;
+        }
+
+        string formatted = trimmed.Replace("%%", $"{size}x{size}");
         if (!formatted.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !formatted.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {

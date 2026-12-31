@@ -62,7 +62,7 @@
                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center" />
-                        <Image ImageOpened="OnCoverOpened" Source="{x:Bind ViewModel.CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}}"
+                        <Image ImageOpened="OnCoverOpened" Source="{x:Bind ViewModel.CoverUrl, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=64}"
                                Stretch="UniformToFill" />
 
                         <!-- Hover Overlay (Yandex Music style: dark tint + expand/lyrics chevron) -->
@@ -166,7 +166,7 @@
 
             <!-- Like Button in Track Info -->
             <Button Grid.Column="2"
-                    Command="{x:Bind ViewModel.ToggleLikeCommand}"
+                    Command="{x:Bind ViewModel.ToggleLikeCommand}" Click="Like_Click"
                     Width="36"
                     Height="36"
                     Padding="0"
@@ -196,7 +196,7 @@
                     ToolTipService.ToolTip="{x:Bind ViewModel.FckOptionsTooltip, Mode=OneWay}"
                     Margin="2,0,0,0">
                 <Button.Flyout>
-                    <MenuFlyout x:Name="TrackOptionsFlyout" Opening="TrackOptionsFlyout_Opening">
+                    <MenuFlyout x:Name="TrackOptionsFlyout" Placement="Top" Opening="TrackOptionsFlyout_Opening">
                         <!-- Start Wave by Track -->
                         <MenuFlyoutItem Text="{x:Bind ViewModel.StartTrackWaveMenuText, Mode=OneWay}"
                                         Command="{x:Bind ViewModel.StartTrackWaveCommand}"
@@ -262,6 +262,37 @@
                                 <FontIcon Glyph="&#xE896;" />
                             </MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
+
+                        <MenuFlyoutSubItem Text="{x:Bind ViewModel.SpeedText, Mode=OneWay}">
+                            <MenuFlyoutSubItem.Icon>
+                                <FontIcon Glyph="&#xE916;" />
+                            </MenuFlyoutSubItem.Icon>
+                            <MenuFlyoutItem Text="0.5×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="0.5" />
+                            <MenuFlyoutItem Text="0.75×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="0.75" />
+                            <MenuFlyoutItem Text="1.0×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="1.0" />
+                            <MenuFlyoutItem Text="1.25×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="1.25" />
+                            <MenuFlyoutItem Text="1.5×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="1.5" />
+                            <MenuFlyoutItem Text="1.75×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="1.75" />
+                            <MenuFlyoutItem Text="2.0×" Command="{x:Bind ViewModel.SetPlaybackRateCommand}" CommandParameter="2.0" />
+                        </MenuFlyoutSubItem>
+
+                        <MenuFlyoutSubItem Text="{x:Bind ViewModel.SleepMenuText, Mode=OneWay}">
+                            <MenuFlyoutSubItem.Icon>
+                                <FontIcon Glyph="&#xE708;" />
+                            </MenuFlyoutSubItem.Icon>
+                            <MenuFlyoutItem Text="{x:Bind ViewModel.SleepOff, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.SetSleepCommand}" CommandParameter="Off" />
+                            <MenuFlyoutItem Text="{x:Bind ViewModel.Sleep15, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.SetSleepCommand}" CommandParameter="Minutes15" />
+                            <MenuFlyoutItem Text="{x:Bind ViewModel.Sleep30, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.SetSleepCommand}" CommandParameter="Minutes30" />
+                            <MenuFlyoutItem Text="{x:Bind ViewModel.Sleep45, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.SetSleepCommand}" CommandParameter="Minutes45" />
+                            <MenuFlyoutItem Text="{x:Bind ViewModel.Sleep60, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.SetSleepCommand}" CommandParameter="Minutes60" />
+                            <MenuFlyoutItem Text="{x:Bind ViewModel.SleepEnd, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.SetSleepCommand}" CommandParameter="TrackEnd" />
+                        </MenuFlyoutSubItem>
 
                         <!-- Track details -->
                         <MenuFlyoutItem Text="{x:Bind ViewModel.TrackDetailsMenuText, Mode=OneWay}"
@@ -446,36 +477,25 @@
         </StackPanel>
 
         <!-- 3. Right: Volume & Quality Controls -->
-        <StackPanel Grid.Column="2"
+        <StackPanel Grid.Column="2" x:Name="PlayerExtras"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
                     Spacing="8">
             
-            <!-- Now Playing & Karaoke Lyrics Toggle Button -->
-            <Button Command="{x:Bind ViewModel.ToggleNowPlayingDrawerCommand}"
-                    Visibility="{x:Bind ViewModel.ShowLyricsButton, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                    Width="36"
-                    Height="36"
-                    CornerRadius="18"
-                    Padding="0"
-                    HorizontalContentAlignment="Center"
-                    VerticalContentAlignment="Center"
-                    Background="{x:Bind ViewModel.IsNowPlayingDrawerOpen, Mode=OneWay, Converter={StaticResource BoolToSubtleHighlightBrushConverter}}"
-                    BorderBrush="Transparent"
-                    helpers:CursorHelper.UseHandCursor="True"
-                    ToolTipService.ToolTip="{x:Bind ViewModel.LyricsDrawerTooltip, Mode=OneWay}">
-                <FontIcon Glyph="&#xEC4F;"
-                          FontSize="16"
-                          Foreground="{x:Bind ViewModel.IsNowPlayingDrawerOpen, Mode=OneWay, Converter={StaticResource BoolToAccentBrushConverter}}" />
+            <Button Command="{x:Bind ViewModel.OpenQueueCommand}"
+                    Visibility="{x:Bind ViewModel.ShowQueueButton, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.QueueText, Mode=OneWay}"
+                    Width="36" Height="36" Padding="0" CornerRadius="18" Background="Transparent" BorderBrush="Transparent">
+                <FontIcon Glyph="&#xE8FD;" FontSize="16" />
             </Button>
 
             <!-- Audio Quality Pill & Selector Flyout -->
             <Button Visibility="{x:Bind ViewModel.ShowQualityBadge, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                     Height="28"
-                    MinWidth="52"
-                    Padding="10,2"
-                    CornerRadius="6"
+                    MinWidth="48"
+                    Padding="8,4"
+                    CornerRadius="4"
                     HorizontalContentAlignment="Center"
                     Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -484,19 +504,32 @@
                 <TextBlock Text="{x:Bind ViewModel.QualityBadge, Mode=OneWay}"
                            FontSize="11"
                            FontWeight="Bold"
+                           MaxLines="1"
                            TextAlignment="Center"
                            Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                 <Button.Flyout>
                     <MenuFlyout Placement="Top">
-                        <MenuFlyoutItem Text="AAC (High Quality, 192–256 kbps)"
-                                        Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
-                                        CommandParameter="AacPreferred" />
-                        <MenuFlyoutItem Text="MP3 (High Quality, 320 kbps)"
-                                        Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
-                                        CommandParameter="Mp3Preferred" />
-                        <MenuFlyoutItem Text="{x:Bind ViewModel.BestBitrateMenuText, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
-                                        CommandParameter="HighestBitrate" />
+                        <ToggleMenuFlyoutItem Text="{x:Bind ViewModel.QualityMenuLosslessText, Mode=OneWay}"
+                                              IsChecked="{x:Bind ViewModel.IsLosslessQuality, Mode=OneWay}"
+                                              Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
+                                              CommandParameter="Lossless" />
+                        <ToggleMenuFlyoutItem Text="{x:Bind ViewModel.QualityMenuAacText, Mode=OneWay}"
+                                              IsChecked="{x:Bind ViewModel.IsAacQuality, Mode=OneWay}"
+                                              Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
+                                              CommandParameter="AacPreferred" />
+                        <ToggleMenuFlyoutItem Text="{x:Bind ViewModel.QualityMenuMp3Text, Mode=OneWay}"
+                                              IsChecked="{x:Bind ViewModel.IsMp3Quality, Mode=OneWay}"
+                                              Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
+                                              CommandParameter="Mp3Preferred" />
+                        <ToggleMenuFlyoutItem Text="{x:Bind ViewModel.BestBitrateMenuText, Mode=OneWay}"
+                                              IsChecked="{x:Bind ViewModel.IsHighestBitrateQuality, Mode=OneWay}"
+                                              Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
+                                              CommandParameter="HighestBitrate" />
+                        <MenuFlyoutSeparator />
+                        <ToggleMenuFlyoutItem Text="{x:Bind ViewModel.QualityMenuLowQualityText, Mode=OneWay}"
+                                              IsChecked="{x:Bind ViewModel.IsLowQuality, Mode=OneWay}"
+                                              Command="{x:Bind ViewModel.SetAudioQualityPreferenceCommand}"
+                                              CommandParameter="LowQuality" />
                     </MenuFlyout>
                 </Button.Flyout>
             </Button>
@@ -554,7 +587,7 @@
                             </Grid>
 
                             <!-- Preset Selector Row -->
-                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind ViewModel.EqualizerPresetLabel, Mode=OneWay}"
                                            FontSize="13"
                                            FontWeight="Medium"
@@ -565,7 +598,29 @@
                                           Width="160"
                                           Height="32"
                                           VerticalAlignment="Center" />
+                                <TextBlock Text="{x:Bind ViewModel.PresetValidationText, Mode=OneWay}"
+                                           FontSize="12" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center" />
                             </StackPanel>
+
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox MaxLength="48" PlaceholderText="{x:Bind ViewModel.PresetNameText, Mode=OneWay}"
+                                         Text="{x:Bind ViewModel.PresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="1" Command="{x:Bind ViewModel.SavePresetCommand}"
+                                        Content="{x:Bind ViewModel.SavePresetText, Mode=OneWay}"
+                                        Style="{ThemeResource AccentButtonStyle}" />
+                                <Button Grid.Column="2" Command="{x:Bind ViewModel.DeletePresetCommand}"
+                                        IsEnabled="{x:Bind ViewModel.CanDeletePreset, Mode=OneWay}"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.DeletePresetText, Mode=OneWay}">
+                                    <FontIcon Glyph="&#xE74D;" FontSize="16" />
+                                </Button>
+                            </Grid>
 
                             <!-- 10 Frequency Sliders -->
                             <ItemsControl ItemsSource="{x:Bind ViewModel.EqualizerBands}">

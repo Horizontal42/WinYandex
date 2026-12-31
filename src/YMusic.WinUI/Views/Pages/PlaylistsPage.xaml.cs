@@ -360,6 +360,7 @@ public sealed partial class PlaylistsPage : Page
 
     private void DetailBackButton_Click(object sender, RoutedEventArgs e)
     {
+        if (App.GetService<YMusic.WinUI.Services.Interfaces.INavigationService>().GoBack()) return;
         if (ViewModel.HasPreviousPlaylist)
         {
             // Returning from an album to a playlist: stay in detail view!

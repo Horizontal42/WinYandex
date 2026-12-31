@@ -13,6 +13,15 @@ public sealed class AppSettings
     [JsonPropertyName("normalizeVolume")]
     public bool NormalizeVolume { get; set; } = true;
 
+    [JsonPropertyName("preferredAudioOutputDeviceId")]
+    public string PreferredAudioOutputDeviceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("playbackRate")]
+    public double PlaybackRate { get; set; } = 1.0;
+
+    [JsonPropertyName("lyricsFontScale")]
+    public double LyricsFontScale { get; set; } = 1.0;
+
     [JsonPropertyName("gaplessPreloadEnabled")]
     public bool GaplessPreloadEnabled { get; set; } = true;
 
@@ -133,6 +142,24 @@ public sealed class AppSettings
 
     [JsonPropertyName("showSearchInNav")]
     public bool ShowSearchInNav { get; set; } = true;
+
+    [JsonPropertyName("windowWidth")]
+    public int WindowWidth { get; set; }
+
+    [JsonPropertyName("windowHeight")]
+    public int WindowHeight { get; set; }
+
+    [JsonPropertyName("windowX")]
+    public int WindowX { get; set; }
+
+    [JsonPropertyName("windowY")]
+    public int WindowY { get; set; }
+
+    [JsonPropertyName("isWindowMaximized")]
+    public bool IsWindowMaximized { get; set; }
+
+    [JsonPropertyName("showQueueButton")]
+    public bool ShowQueueButton { get; set; } = true;
 
     [JsonPropertyName("showLyricsButton")]
     public bool ShowLyricsButton { get; set; } = true;

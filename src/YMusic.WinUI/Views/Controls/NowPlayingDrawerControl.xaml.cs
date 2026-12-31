@@ -13,6 +13,8 @@ namespace YMusic.WinUI.Views.Controls;
 
 public sealed partial class NowPlayingDrawerControl : UserControl
 {
+    private void Like_Click(object sender, RoutedEventArgs e) => Helpers.PlayerAnimations.PulseLike(sender);
+
     public PlayerBarViewModel ViewModel => App.GetService<PlayerBarViewModel>();
     public UIElement TitleBarDragRegion => HeaderBarGrid;
 
@@ -71,6 +73,43 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         SeekSlider.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(SeekSlider_PointerCaptureLost), true);
 
         DrawerVolumeContainer.AddHandler(UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(DrawerVolumeContainer_PointerWheelChanged), true);
+    }
+
+    private void LyricsTab_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsQueueTab = false;
+        ViewModel_ActiveLyricChanged(this, ViewModel.ActiveLyricLine);
+        ((Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)sender).IsChecked = true;
+    }
+
+    private void QueueTab_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsHistory = false;
+        ViewModel.IsQueueTab = true;
+        ((Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)sender).IsChecked = true;
+    }
+
+    private void HistoryTab_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsHistory = true;
+        ViewModel.IsQueueTab = true;
+        ((Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)sender).IsChecked = true;
+    }
+
+    private async void Queue_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is QueueRow row && row.Entry.Track.Available)
+            await ViewModel.PlayRowAsync(row);
+    }
+
+    private void RemoveRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: QueueRow row }) ViewModel.RemoveRow(row);
+    }
+
+    private void Queue_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        if (args.Items.FirstOrDefault() is QueueRow row) ViewModel.FinishReorder(row);
     }
 
     private void DrawerVolumeContainer_PointerWheelChanged(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -287,12 +326,36 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         }
         _programmaticScrollResetTimer?.Stop();
         _smoothCenterTimer?.Stop();
-        unchecked { ++_coverTransitionId; }
-        _pendingCoverUrl = null;
-        _crossfadeStoryboard?.Stop();
-        _crossfadeStoryboard = null;
+        ReleaseHiddenBitmaps();
         _textRefreshStoryboard?.Stop();
         _textRefreshStoryboard = null;
+    }
+
+    public void ReleaseHiddenBitmaps()
+    {
+        unchecked { ++_coverTransitionId; }
+        _pendingCoverUrl = null;
+        _currentDisplayedCoverUrl = null;
+        _crossfadeStoryboard?.Stop();
+        _crossfadeStoryboard = null;
+        if (CoverImageNext != null)
+        {
+            CoverImageNext.Opacity = 0.0;
+            CoverImageNext.Source = null;
+        }
+        if (AmbientGlowNext != null)
+        {
+            AmbientGlowNext.Opacity = 0.0;
+            AmbientGlowNext.Source = null;
+        }
+        if (CoverImageCurrent != null)
+        {
+            CoverImageCurrent.Source = null;
+        }
+        if (AmbientGlowCurrent != null)
+        {
+            AmbientGlowCurrent.Source = null;
+        }
     }
 
     private void NowPlayingDrawerControl_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -418,7 +481,7 @@ public sealed partial class NowPlayingDrawerControl : UserControl
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (line != null && !ViewModel.IsUserScrolledAway && ViewModel.IsAutoScrollEnabled && ViewModel.IsNowPlayingDrawerOpen)
+            if (line != null && ViewModel.IsLyricsTab && !ViewModel.IsUserScrolledAway && ViewModel.IsAutoScrollEnabled && ViewModel.IsNowPlayingDrawerOpen)
             {
                 ScrollLyricIntoCenter(line);
             }
@@ -523,6 +586,10 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         IsHitTestVisible = true;
 
         UpdateFullscreenIcon();
+        CoverImageNext.Opacity = 0.0;
+        CoverImageNext.Source = null;
+        AmbientGlowNext.Opacity = 0.0;
+        AmbientGlowNext.Source = null;
         string? hdUrl = ViewModel.HdCoverUrl;
         if (!string.IsNullOrEmpty(hdUrl) &&
             Uri.TryCreate(hdUrl, UriKind.Absolute, out var hdUri) &&
@@ -668,12 +735,6 @@ public sealed partial class NowPlayingDrawerControl : UserControl
             AmbientGlowNext.Source = null;
         }
 
-        // If URL hasn't changed, don't re-animate
-        if (string.Equals(_currentDisplayedCoverUrl, newUrl, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
         if (string.IsNullOrWhiteSpace(newUrl))
         {
             _currentDisplayedCoverUrl = null;
@@ -725,39 +786,11 @@ public sealed partial class NowPlayingDrawerControl : UserControl
             if (hasFaded || transitionId != _coverTransitionId) return;
             hasFaded = true;
 
-            var sb = new Storyboard();
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            // 1. CoverImageNext: 0.0 -> 1.0 (smoothly dissolves over old cover)
-            var coverAnim = new DoubleAnimation
-            {
-                From = 0.0,
-                To = 1.0,
-                Duration = TimeSpan.FromMilliseconds(180),
-                EasingFunction = ease
-            };
-            Storyboard.SetTarget(coverAnim, CoverImageNext);
-            Storyboard.SetTargetProperty(coverAnim, "Opacity");
-            sb.Children.Add(coverAnim);
-
-            // 2. AmbientGlowNext: 0.0 -> 0.40 (smoothly dissolves over old glow)
-            var glowAnim = new DoubleAnimation
-            {
-                From = 0.0,
-                To = 0.40,
-                Duration = TimeSpan.FromMilliseconds(220),
-                EasingFunction = ease
-            };
-            Storyboard.SetTarget(glowAnim, AmbientGlowNext);
-            Storyboard.SetTargetProperty(glowAnim, "Opacity");
-            sb.Children.Add(glowAnim);
-
-            sb.Completed += (s, e) =>
+            void CommitCover()
             {
                 if (transitionId != _coverTransitionId) return;
+                _crossfadeStoryboard?.Stop();
                 _crossfadeStoryboard = null;
-
-                // Swap: CoverImageCurrent now displays the new bitmap, and Next is hidden
                 CoverImageCurrent.Source = newBitmap;
                 CoverImageNext.Opacity = 0.0;
                 CoverImageNext.Source = null;
@@ -768,10 +801,52 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
                 _currentDisplayedCoverUrl = newUrl;
                 _pendingCoverUrl = null;
-            };
+            }
 
+            if (!Helpers.PlayerAnimations.Enabled)
+            {
+                CommitCover();
+                return;
+            }
+
+            var sb = new Storyboard();
+            void Transition(DependencyObject target, string property, double from, double to)
+            {
+                var animation = new DoubleAnimationUsingKeyFrames();
+                animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = TimeSpan.Zero, Value = from });
+                animation.KeyFrames.Add(new SplineDoubleKeyFrame
+                {
+                    KeyTime = TimeSpan.FromMilliseconds(220),
+                    Value = to,
+                    KeySpline = new KeySpline
+                    {
+                        ControlPoint1 = new Windows.Foundation.Point(0.22, 1),
+                        ControlPoint2 = new Windows.Foundation.Point(0.36, 1)
+                    }
+                });
+                Storyboard.SetTarget(animation, target);
+                Storyboard.SetTargetProperty(animation, property);
+                sb.Children.Add(animation);
+            }
+
+            Transition(NextCoverTransform, "TranslateX", ViewModel.IsPreviousTrackTransition ? -24 : 24, 0);
+            Transition(NextCoverTransform, "ScaleX", 0.96, 1);
+            Transition(NextCoverTransform, "ScaleY", 0.96, 1);
+            Transition(CoverImageNext, "Opacity", 0, 1);
+            Transition(AmbientGlowNext, "Opacity", 0, 0.40);
+            sb.Completed += (_, _) => CommitCover();
             _crossfadeStoryboard = sb;
             sb.Begin();
+        }
+
+        // Consecutive tracks from one album can reuse the decoded bitmap.
+        if (_currentDisplayedCoverUrl == newUrl && CoverImageCurrent.Source is BitmapImage current)
+        {
+            newBitmap = current;
+            CoverImageNext.Source = current;
+            AmbientGlowNext.Source = current;
+            TriggerFade();
+            return;
         }
 
         newBitmap.ImageOpened += (s, e) => TriggerFade();
@@ -887,6 +962,10 @@ public sealed partial class NowPlayingDrawerControl : UserControl
             DrawerTranslateTransform.Y = 50.0;
             CoverScaleTransform.ScaleX = 0.94;
             CoverScaleTransform.ScaleY = 0.94;
+            if (!ViewModel.IsNowPlayingDrawerOpen)
+            {
+                ReleaseHiddenBitmaps();
+            }
             onCompleted?.Invoke();
         };
 

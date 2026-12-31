@@ -12,6 +12,105 @@ public sealed class NavigationService : INavigationService
 {
     private ShellWindow? _shellWindow;
 
+    private readonly List<NavigationEntry> _backStack = new();
+    private readonly List<NavigationEntry> _forwardStack = new();
+    private NavigationEntry? _current;
+    private bool _restoring;
+    public bool CanGoBack => _backStack.Count > 0;
+    public bool CanGoForward => _forwardStack.Count > 0;
+
+    private static void Push(List<NavigationEntry> stack, NavigationEntry entry)
+    {
+        if (stack.Count == 30) stack.RemoveAt(0);
+        stack.Add(entry.Tag == "Search"
+            ? entry with { Query = App.GetService<SearchViewModel>().Query }
+            : entry);
+    }
+
+    public void ResetHistory()
+    {
+        _current = null;
+        _backStack.Clear();
+        _forwardStack.Clear();
+        _shellWindow?.UpdateHistoryButtons();
+    }
+
+    public void Record(NavigationEntry entry)
+    {
+        if (_restoring) return;
+        if (_current?.Tag == entry.Tag && _current.Id == entry.Id && _current.Kind == entry.Kind)
+            return;
+        if (_current != null) Push(_backStack, _current);
+        _forwardStack.Clear();
+        _current = entry;
+        _shellWindow?.UpdateHistoryButtons();
+    }
+
+    public bool GoBack() => Traverse(_backStack, _forwardStack);
+    public bool GoForward() => Traverse(_forwardStack, _backStack);
+
+    private bool Traverse(List<NavigationEntry> source, List<NavigationEntry> destination)
+    {
+        if (_shellWindow == null || _current == null || source.Count == 0) return false;
+        Push(destination, _current);
+        var target = source[^1];
+        source.RemoveAt(source.Count - 1);
+        // Commit synchronously. A late detail response must not change the stacks.
+        _current = target;
+        _shellWindow.UpdateHistoryButtons();
+        _shellWindow.ViewModel.PlayerBar.IsNowPlayingDrawerOpen = false;
+        // The shell selects a section synchronously, before any network loads.
+        _restoring = true;
+        try { _ = RestoreAsync(target); }
+        finally { _restoring = false; }
+        return true;
+    }
+
+    private async Task RestoreAsync(NavigationEntry entry)
+    {
+        try
+        {
+            switch (entry.Tag)
+            {
+                case "ExploreAlbum":
+                case "ExplorePlaylist":
+                    NavigateToTag("Explore");
+                    var explore = App.GetService<ExploreViewModel>();
+                    if (entry.Tag == "ExploreAlbum")
+                        await explore.OpenAlbumAsync(new Album { Id = entry.Id, Title = entry.Title ?? string.Empty });
+                    else
+                        await explore.OpenPlaylistAsync(new Playlist
+                        {
+                            Uid = entry.Id, Kind = entry.Kind, Title = entry.Title ?? string.Empty
+                        });
+                    break;
+                case "Artist":
+                    await NavigateToArtistByIdAsync(entry.Id, entry.Title);
+                    break;
+                case "Album":
+                    await NavigateToAlbumAsync(new Album { Id = entry.Id, Title = entry.Title ?? string.Empty }, entry.Pinned);
+                    break;
+                case "Playlist":
+                    await NavigateToPlaylistAsync(new Playlist
+                    {
+                        Uid = entry.Id, Kind = entry.Kind, Title = entry.Title ?? string.Empty
+                    }, entry.Pinned);
+                    break;
+                case "Search":
+                    NavigateToTag("Search");
+                    App.GetService<SearchViewModel>().SetQueryAndSearch(entry.Query ?? string.Empty);
+                    break;
+                default:
+                    NavigateToTag(entry.Tag);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Navigation] {ex}");
+        }
+    }
+
     public void Initialize(ShellWindow shellWindow)
     {
         _shellWindow = shellWindow;
@@ -46,6 +145,7 @@ public sealed class NavigationService : INavigationService
         {
             try
             {
+                Record(new NavigationEntry("Album", album.Id, Title: album.Title, Pinned: isFromPinned));
                 // If this album is already open and visible on PlaylistsPage, do nothing
                 if (playlistsVm.IsDetailOpen && playlistsVm.SelectedAlbum?.Id == album.Id &&
                     _shellWindow.IsPlaylistsPageActive &&
@@ -136,6 +236,7 @@ public sealed class NavigationService : INavigationService
         {
             try
             {
+                Record(new NavigationEntry("Playlist", playlist.Uid, playlist.Kind, playlist.Title, Pinned: isFromPinned));
                 // If this playlist is already open and visible on PlaylistsPage, do nothing
                 if (playlistsVm.IsDetailOpen &&
                     playlistsVm.SelectedPlaylist?.Uid == playlist.Uid &&

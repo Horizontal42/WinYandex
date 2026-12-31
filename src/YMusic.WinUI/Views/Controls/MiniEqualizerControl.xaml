@@ -5,6 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Width="18"
+    Height="18"
     mc:Ignorable="d">
 
     <UserControl.Resources>
@@ -60,17 +62,17 @@
     </UserControl.Resources>
 
     <Viewbox Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Grid Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal"
                     Spacing="2"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Height="15">
+                    Height="13">
             <Rectangle x:Name="Bar1"
-                       Width="2.5"
-                       Height="14"
-                       RadiusX="1.25"
-                       RadiusY="1.25"
+                       Width="2"
+                       Height="13"
+                       RadiusX="1"
+                       RadiusY="1"
                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
                        VerticalAlignment="Bottom"
                        RenderTransformOrigin="0.5, 1">
@@ -80,10 +82,10 @@
             </Rectangle>
 
             <Rectangle x:Name="Bar2"
-                       Width="2.5"
-                       Height="14"
-                       RadiusX="1.25"
-                       RadiusY="1.25"
+                       Width="2"
+                       Height="13"
+                       RadiusX="1"
+                       RadiusY="1"
                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
                        VerticalAlignment="Bottom"
                        RenderTransformOrigin="0.5, 1">
@@ -93,10 +95,10 @@
             </Rectangle>
 
             <Rectangle x:Name="Bar3"
-                       Width="2.5"
-                       Height="14"
-                       RadiusX="1.25"
-                       RadiusY="1.25"
+                       Width="2"
+                       Height="13"
+                       RadiusX="1"
+                       RadiusY="1"
                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
                        VerticalAlignment="Bottom"
                        RenderTransformOrigin="0.5, 1">
@@ -106,10 +108,10 @@
             </Rectangle>
 
             <Rectangle x:Name="Bar4"
-                       Width="2.5"
-                       Height="14"
-                       RadiusX="1.25"
-                       RadiusY="1.25"
+                       Width="2"
+                       Height="13"
+                       RadiusX="1"
+                       RadiusY="1"
                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
                        VerticalAlignment="Bottom"
                        RenderTransformOrigin="0.5, 1">

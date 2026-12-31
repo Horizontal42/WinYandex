@@ -18,7 +18,10 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
 
     private readonly List<Track> _allTracks = new();
     private CancellationTokenSource? _loadCts;
-    private CancellationTokenSource? _filterCts;
+    private readonly TrackListFilter _filter;
+    [ObservableProperty]
+    private int _sortIndex;
+    public TrackSortLabels SortLabels => new(Loc);
     private int _loadGeneration;
 
     public BulkObservableCollection<Track> FilteredTracks { get; } = new();
@@ -50,7 +53,9 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         OnPropertyChanged(nameof(ShuffleText));
         OnPropertyChanged(nameof(RefreshTooltip));
         OnPropertyChanged(nameof(FilterPlaceholder));
+        OnPropertyChanged(nameof(SortLabels));
         OnPropertyChanged(nameof(ErrorTitle));
+        foreach (var t in FilteredTracks) t.RefreshLocalizedProperties();
     }
 
     [ObservableProperty]
@@ -62,12 +67,14 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         IYandexMusicService musicService,
         IAudioPlayerService audioPlayer,
         ICredentialStorageService credentialStorage,
+        IAudioCacheService cache,
         ITrackPlaybackCoordinator playbackCoordinator)
     {
         _musicService = musicService;
         _audioPlayer = audioPlayer;
         _credentialStorage = credentialStorage;
         _playbackCoordinator = playbackCoordinator;
+        _filter = new TrackListFilter(cache, playbackCoordinator);
 
         _playbackCoordinator.Register(FilteredTracks);
 
@@ -122,22 +129,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                         _allTracks.Insert(0, trackToAdd);
                         TotalTrackCount = _allTracks.Count;
 
-                        var filteredExisting = FilteredTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackToAdd.Id));
-                        if (filteredExisting != null)
-                        {
-                            FilteredTracks.Remove(filteredExisting);
-                        }
-
-                        var query = SearchFilter?.Trim();
-                        bool matches = string.IsNullOrWhiteSpace(query) ||
-                            trackToAdd.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                            trackToAdd.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                            trackToAdd.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase);
-
-                        if (matches)
-                        {
-                            FilteredTracks.Insert(0, trackToAdd);
-                        }
+                        ApplyFilter();
                     });
                 }
             }
@@ -152,11 +144,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                         TotalTrackCount = _allTracks.Count;
                     }
 
-                    var filteredItem = FilteredTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackId));
-                    if (filteredItem != null)
-                    {
-                        FilteredTracks.Remove(filteredItem);
-                    }
+                    ApplyFilter();
                 });
             }
         }
@@ -206,6 +194,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 RunOnUi(() =>
                 {
                     if (generation != _loadGeneration) return;
+                    _filter.Invalidate();
                     _allTracks.Clear();
                     FilteredTracks.ReplaceAll(Array.Empty<Track>());
                     TotalTrackCount = 0;
@@ -220,6 +209,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
             RunOnUi(() =>
             {
                 if (generation != _loadGeneration) return;
+                _filter.Invalidate();
                 _allTracks.Clear();
                 _allTracks.AddRange(tracks);
                 TotalTrackCount = _allTracks.Count;
@@ -247,63 +237,12 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
     }
 
-    partial void OnSearchFilterChanged(string value)
+    partial void OnSearchFilterChanged(string value) => ApplyFilter(debounce: true);
+    partial void OnSortIndexChanged(int value) => ApplyFilter();
+
+    private void ApplyFilter(bool debounce = false)
     {
-        var cts = new CancellationTokenSource();
-        var old = Interlocked.Exchange(ref _filterCts, cts);
-        if (old != null) { try { old.Cancel(); } catch { } }
-        var token = cts.Token;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(180, token).ConfigureAwait(false);
-                if (token.IsCancellationRequested) return;
-
-                var query = value?.Trim();
-                List<Track> snapshot;
-                lock (_allTracks)
-                {
-                    snapshot = _allTracks.ToList();
-                }
-
-                List<Track> filtered = string.IsNullOrWhiteSpace(query)
-                    ? snapshot
-                    : snapshot.Where(t =>
-                        t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-
-                if (token.IsCancellationRequested) return;
-
-                RunOnUi(() =>
-                {
-                    if (token.IsCancellationRequested) return;
-                    FilteredTracks.ReplaceAll(filtered);
-                    _playbackCoordinator.Sync(FilteredTracks);
-                });
-            }
-            catch (OperationCanceledException) { }
-            finally
-            {
-                cts.Dispose();
-            }
-        }, token);
-    }
-
-    private void ApplyFilter()
-    {
-        var query = SearchFilter?.Trim();
-        var filtered = string.IsNullOrWhiteSpace(query)
-            ? _allTracks
-            : _allTracks.Where(t =>
-                t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        FilteredTracks.ReplaceAll(filtered);
-        _playbackCoordinator.Sync(FilteredTracks);
+        _ = _filter.ApplyAsync(_allTracks, FilteredTracks, SearchFilter, SortIndex, debounce);
     }
 
     [RelayCommand]
@@ -328,27 +267,27 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         }
 
         _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
-        await _audioPlayer.PlayTrackAsync(track, _allTracks);
+        await _audioPlayer.PlayQueueAsync(FilteredTracks, FilteredTracks.IndexOf(track));
     }
 
     [RelayCommand]
     private async Task PlayAllAsync()
     {
-        if (_allTracks.Count > 0)
+        if (FilteredTracks.Count > 0)
         {
             _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
-            await _audioPlayer.PlayQueueAsync(_allTracks, 0);
+            await _audioPlayer.PlayQueueAsync(FilteredTracks, 0);
         }
     }
 
     [RelayCommand]
     private async Task ShufflePlayAllAsync()
     {
-        if (_allTracks.Count > 0)
+        if (FilteredTracks.Count > 0)
         {
             _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
             _audioPlayer.IsShuffle = true;
-            await _audioPlayer.PlayQueueAsync(_allTracks, 0);
+            await _audioPlayer.PlayQueueAsync(FilteredTracks, 0);
         }
     }
 
@@ -364,6 +303,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         RunOnUi(() =>
         {
             HasLoaded = false;
+            _filter.Invalidate();
             _allTracks.Clear();
             FilteredTracks.Clear();
             TotalTrackCount = 0;

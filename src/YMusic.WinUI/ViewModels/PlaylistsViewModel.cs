@@ -22,7 +22,11 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     public BulkObservableCollection<Album> LikedAlbums { get; } = new();
     public BulkObservableCollection<Track> SelectedPlaylistTracks { get; } = new();
     private readonly List<Track> _allSelectedTracks = new();
-    private CancellationTokenSource? _trackFilterCts;
+    private readonly TrackListFilter _filter;
+    [ObservableProperty]
+    private int _sortIndex;
+    public TrackSortLabels SortLabels => new(Loc);
+    private Task _filterTask = Task.CompletedTask;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSearchFilter))]
@@ -41,63 +45,13 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     public bool HasTrackCountOrDuration => !string.IsNullOrWhiteSpace(FormattedTrackCount) || HasFormattedDuration;
     public bool IsPreSaveEmptyState => IsDetailPreSave && SelectedPlaylistTracks.Count == 0;
 
-    partial void OnSearchFilterChanged(string value)
+    partial void OnSearchFilterChanged(string value) => ApplyTrackFilter(debounce: true);
+    partial void OnSortIndexChanged(int value) => ApplyTrackFilter();
+
+    private void ApplyTrackFilter(bool debounce = false)
     {
-        var cts = new CancellationTokenSource();
-        var old = Interlocked.Exchange(ref _trackFilterCts, cts);
-        if (old != null) { try { old.Cancel(); } catch { } }
-        var token = cts.Token;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(180, token).ConfigureAwait(false);
-                if (token.IsCancellationRequested) return;
-
-                var query = value?.Trim();
-                List<Track> snapshot;
-                lock (_allSelectedTracks)
-                {
-                    snapshot = _allSelectedTracks.ToList();
-                }
-
-                var filtered = string.IsNullOrWhiteSpace(query)
-                    ? snapshot
-                    : snapshot.Where(t =>
-                        t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-
-                if (token.IsCancellationRequested) return;
-
-                RunOnUi(() =>
-                {
-                    if (token.IsCancellationRequested) return;
-                    SelectedPlaylistTracks.ReplaceAll(filtered);
-                    _playbackCoordinator.Sync(SelectedPlaylistTracks);
-                });
-            }
-            catch (OperationCanceledException) { }
-            finally
-            {
-                cts.Dispose();
-            }
-        }, token);
-    }
-
-    private void ApplyTrackFilter()
-    {
-        var query = SearchFilter?.Trim();
-        var filtered = string.IsNullOrWhiteSpace(query)
-            ? _allSelectedTracks
-            : _allSelectedTracks.Where(t =>
-                t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.ArtistNames.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.AlbumTitle.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        SelectedPlaylistTracks.ReplaceAll(filtered);
-        _playbackCoordinator.Sync(SelectedPlaylistTracks);
+        _filterTask = _filter.ApplyAsync(_allSelectedTracks, SelectedPlaylistTracks, SearchFilter, SortIndex, debounce);
+        OnPropertyChanged(nameof(HasTracksToFilter));
     }
 
     [ObservableProperty]
@@ -351,6 +305,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         OnPropertyChanged(nameof(DetailPlayButtonGlyph));
         OnPropertyChanged(nameof(BackButtonText));
         OnPropertyChanged(nameof(FilterPlaceholder));
+        OnPropertyChanged(nameof(SortLabels));
         OnPropertyChanged(nameof(PreSaveBannerTitle));
         OnPropertyChanged(nameof(PreSaveBannerDescription));
         OnPropertyChanged(nameof(ImportButtonText));
@@ -360,6 +315,8 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         OnPropertyChanged(nameof(ImportCustomTitlePlaceholder));
         OnPropertyChanged(nameof(StartImportButtonText));
         OnPropertyChanged(nameof(OpenImportedPlaylistButtonText));
+        foreach (var t in SelectedPlaylistTracks) t.RefreshLocalizedProperties();
+        foreach (var a in LikedAlbums) a.RefreshLocalizedProperties();
         OnPropertyChanged(nameof(CloseButtonText));
         OnPropertyChanged(nameof(CreatePlaylistButtonText));
         OnPropertyChanged(nameof(EditPlaylistButtonText));
@@ -500,6 +457,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         IYandexMusicService musicService,
         IAudioPlayerService audioPlayer,
         ICredentialStorageService credentialStorage,
+        IAudioCacheService cache,
         ITrackPlaybackCoordinator playbackCoordinator,
         IPinnedItemsService pinnedItemsService,
         ISpotifyImportService spotifyImportService)
@@ -508,6 +466,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         _audioPlayer = audioPlayer;
         _credentialStorage = credentialStorage;
         _playbackCoordinator = playbackCoordinator;
+        _filter = new TrackListFilter(cache, playbackCoordinator);
         _pinnedItemsService = pinnedItemsService;
         _spotifyImportService = spotifyImportService;
 
@@ -881,7 +840,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             {
                 SelectedPlaylistTracks.Remove(track);
                 _allSelectedTracks.Remove(track);
-                _playbackCoordinator.Sync(SelectedPlaylistTracks);
+                ApplyTrackFilter();
                 UpdateFormattedTrackCountAndDuration();
                 ShowToast(Loc?.CurrentLanguage == "en" ? "Track removed from playlist" : "Трек удалён из плейлиста");
             }
@@ -1012,6 +971,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             SelectedPlaylist = playlist;
             OnPropertyChanged(nameof(IsDetailPinned));
 
+            _filter.Invalidate();
             _allSelectedTracks.Clear();
             SelectedPlaylistTracks.Clear();
             FormattedDuration = string.Empty;
@@ -1088,14 +1048,15 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                     OnPropertyChanged(nameof(IsDetailPinned));
                     OnPropertyChanged(nameof(IsDetailLiked));
                 }
+                _filter.Invalidate();
                 _allSelectedTracks.Clear();
                 foreach (var t in tracks)
                 {
                     _allSelectedTracks.Add(t);
                 }
-                SearchFilter = string.Empty;
                 ApplyTrackFilter();
             });
+            await _filterTask;
         }
         catch (Exception ex)
         {
@@ -1112,6 +1073,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     {
         if (playlist == null) return;
 
+        App.GetService<INavigationService>().Record(new NavigationEntry("Playlist", playlist.Uid, playlist.Kind, playlist.Title));
         if (IsDetailOpen && SelectedPlaylist != null && SelectedPlaylist.Uid == playlist.Uid && SelectedPlaylist.Kind == playlist.Kind)
         {
             return;
@@ -1140,7 +1102,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         await SelectPlaylistAsync(playlist);
 
         if (SelectedPlaylist?.Uid != playlist.Uid || SelectedPlaylist?.Kind != playlist.Kind) return;
-        long totalMs = SelectedPlaylistTracks.Sum(t => t.DurationMs);
+        long totalMs = _allSelectedTracks.Sum(t => t.DurationMs);
         var totalSpan = TimeSpan.FromMilliseconds(totalMs);
         FormattedDuration = PluralizationHelper.FormatDuration(totalSpan);
         OnPropertyChanged(nameof(FormattedTrackCount));
@@ -1153,6 +1115,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     {
         if (album == null) return;
 
+        App.GetService<INavigationService>().Record(new NavigationEntry("Album", album.Id, Title: album.Title));
         if (IsDetailOpen && SelectedAlbum != null && SelectedAlbum.Id == album.Id)
         {
             return;
@@ -1183,6 +1146,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         OnPropertyChanged(nameof(IsDetailPreSave));
         OnPropertyChanged(nameof(IsPreSaveEmptyState));
 
+        _filter.Invalidate();
         _allSelectedTracks.Clear();
         SelectedPlaylistTracks.Clear();
         FormattedDuration = string.Empty;
@@ -1268,9 +1232,35 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 }
             }
 
-            // FckCensor: Restore censored/deleted album tracks if present in album spoofs
+            // FckCensor: Restore censored/deleted album metadata and tracks if present in album spoofs
             var fckCensor = App.GetService<YMusic.WinUI.Services.Interfaces.IFckCensorService>();
             var albumSpoof = fckCensor?.GetAlbumSpoof(album.Id);
+            if (albumSpoof != null)
+            {
+                if (fullAlbum == null && (albumSpoof.IsVirtual || !string.IsNullOrWhiteSpace(albumSpoof.Title) || albumSpoof.Volumes.Count > 0))
+                {
+                    fullAlbum = new Album
+                    {
+                        Id = album.Id,
+                        Title = !string.IsNullOrWhiteSpace(albumSpoof.Title) ? albumSpoof.Title : album.Title,
+                        CoverUri = !string.IsNullOrWhiteSpace(albumSpoof.CoverUri) ? albumSpoof.CoverUri : album.CoverUri,
+                        Artists = albumSpoof.Artists is { Count: > 0 }
+                            ? new List<Artist>(albumSpoof.Artists)
+                            : (album.Artists != null ? new List<Artist>(album.Artists) : new List<Artist>()),
+                        ReleaseDate = !string.IsNullOrWhiteSpace(albumSpoof.ReleaseDate) ? albumSpoof.ReleaseDate : album.ReleaseDate,
+                        Year = album.Year,
+                        TrackCount = albumSpoof.Volumes.Sum(v => v.Count)
+                    };
+                }
+                else if (fullAlbum != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(albumSpoof.Title)) fullAlbum.Title = albumSpoof.Title;
+                    if (!string.IsNullOrWhiteSpace(albumSpoof.CoverUri)) fullAlbum.CoverUri = albumSpoof.CoverUri;
+                    if (albumSpoof.Artists is { Count: > 0 }) fullAlbum.Artists = new List<Artist>(albumSpoof.Artists);
+                    if (!string.IsNullOrWhiteSpace(albumSpoof.ReleaseDate)) fullAlbum.ReleaseDate = albumSpoof.ReleaseDate;
+                }
+            }
+
             if (albumSpoof != null && albumSpoof.Volumes.Count > 0)
             {
                 var existingTrackIds = new HashSet<string>(tracks.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
@@ -1296,12 +1286,33 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
                         var existingDict = tracks.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
                         var restoredTracks = new List<Track>();
+                        var albumForVirtual = fullAlbum ?? album;
                         foreach (var vol in albumSpoof.Volumes)
                         {
                             foreach (var tid in vol)
                             {
                                 string sid = tid.ToString();
                                 var found = existingDict.TryGetValue(sid, out var et) ? et : (fetchedDict.TryGetValue(sid, out var ft) ? ft : null);
+                                if (found == null)
+                                {
+                                    var trackSpoof = fckCensor?.GetTrackSpoof(sid);
+                                    if (trackSpoof != null && (trackSpoof.IsVirtual || !string.IsNullOrWhiteSpace(trackSpoof.Title)))
+                                    {
+                                        found = new Track
+                                        {
+                                            Id = sid,
+                                            Title = trackSpoof.Title ?? string.Empty,
+                                            Version = trackSpoof.Version,
+                                            DurationMs = trackSpoof.DurationMs ?? 0,
+                                            CoverUri = trackSpoof.CoverUri ?? albumSpoof.CoverUri ?? albumForVirtual.CoverUri,
+                                            Artists = trackSpoof.Artists is { Count: > 0 }
+                                                ? new List<Artist>(trackSpoof.Artists)
+                                                : new List<Artist>(albumForVirtual.Artists),
+                                            Albums = new List<Album> { albumForVirtual },
+                                            Available = fckCensor?.IsReplaced(sid) ?? false
+                                        };
+                                    }
+                                }
                                 if (found != null)
                                 {
                                     restoredTracks.Add(found);
@@ -1350,10 +1361,14 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                     fullAlbum.IsPinned = _pinnedItemsService.IsAlbumPinned(fullAlbum.Id);
                     SelectedAlbum = fullAlbum;
                     FormattedTrackCount = fullAlbum.FormattedTrackCount;
+                    OnPropertyChanged(nameof(DetailTitle));
+                    OnPropertyChanged(nameof(DetailSubtitle));
+                    OnPropertyChanged(nameof(DetailCoverUrl));
                     OnPropertyChanged(nameof(IsDetailPinned));
                     OnPropertyChanged(nameof(IsDetailLiked));
                 }
 
+                _filter.Invalidate();
                 _allSelectedTracks.Clear();
                 long totalMs = 0;
                 foreach (var t in tracks)
@@ -1365,7 +1380,6 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 var totalSpan = TimeSpan.FromMilliseconds(totalMs);
                 FormattedDuration = totalMs > 0 ? PluralizationHelper.FormatDuration(totalSpan) : string.Empty;
 
-                SearchFilter = string.Empty;
                 ApplyTrackFilter();
 
                 OnPropertyChanged(nameof(DetailTitle));
@@ -1382,6 +1396,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 OnPropertyChanged(nameof(HasTrackCountOrDuration));
                 OnPropertyChanged(nameof(IsPreSaveEmptyState));
             });
+            await _filterTask;
         }
         catch (Exception ex)
         {
@@ -1391,6 +1406,13 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         {
             SetBusy(false);
         }
+    }
+
+    public void ShowLibrary()
+    {
+        _previousPlaylist = null;
+        PreviousPageTag = null;
+        CloseDetail();
     }
 
     [RelayCommand]
@@ -1407,6 +1429,8 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         }
 
         string? returnTag = PreviousPageTag;
+        if (string.IsNullOrEmpty(returnTag))
+            App.GetService<INavigationService>().Record(new NavigationEntry("Playlists"));
 
         IsDetailOpen = false;
         PreviousPageTag = null;
@@ -1415,6 +1439,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         SelectedPlaylist = null;
         SelectedAlbum = null;
         SearchFilter = string.Empty;
+        _filter.Invalidate();
         _allSelectedTracks.Clear();
         SelectedPlaylistTracks.Clear();
 
@@ -1540,7 +1565,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         }
 
         _audioPlayer.CurrentPlaybackMode = SelectedAlbum != null ? PlaybackMode.Album : PlaybackMode.Playlist;
-        await _audioPlayer.PlayTrackAsync(track, SelectedPlaylistTracks.ToList());
+        await _audioPlayer.PlayQueueAsync(SelectedPlaylistTracks, SelectedPlaylistTracks.IndexOf(track));
     }
 
     [RelayCommand]
@@ -1688,6 +1713,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         {
             Playlists.Clear();
             LikedAlbums.Clear();
+            _filter.Invalidate();
             _allSelectedTracks.Clear();
             SelectedPlaylistTracks.Clear();
             SelectedPlaylist = null;

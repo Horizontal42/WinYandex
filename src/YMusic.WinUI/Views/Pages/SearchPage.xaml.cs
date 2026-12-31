@@ -17,7 +17,6 @@ public sealed partial class SearchPage : Page
 
     public SearchPage()
     {
-        NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ViewModel = App.GetService<SearchViewModel>();
         InitializeComponent();
     }

@@ -109,6 +109,7 @@ public sealed partial class WaveViewModel : BaseViewModel
 
         _audioPlayer.CurrentTrackChanged += OnAudioPlayerCurrentTrackChanged;
         _audioPlayer.TrackEnded += OnAudioPlayerTrackEnded;
+        _audioPlayer.QueueChanged += OnQueueChanged;
         _audioPlayer.IsPlayingChanged += (_, playing) => RunOnUi(() =>
         {
             IsPlaying = playing;
@@ -183,15 +184,7 @@ public sealed partial class WaveViewModel : BaseViewModel
         {
             _isWaveActive = true;
             IsWaveActiveState = true;
-            UpcomingTracks.Clear();
-            int curIndex = _audioPlayer.CurrentIndex;
-            if (curIndex >= 0 && curIndex < _audioPlayer.Queue.Count)
-            {
-                foreach (var t in _audioPlayer.Queue.Skip(curIndex + 1))
-                {
-                    UpcomingTracks.Add(t);
-                }
-            }
+            SyncUpcomingTracks();
             StatusText = Loc?.CurrentLanguage == "en"
                 ? $"\"{SelectedPreset.Title}\" wave active"
                 : $"Волна «{SelectedPreset.Title}» активна";
@@ -518,6 +511,7 @@ public sealed partial class WaveViewModel : BaseViewModel
         OnPropertyChanged(nameof(NextTrackTooltip));
         OnPropertyChanged(nameof(DislikeTooltip));
         OnPropertyChanged(nameof(LikeTooltip));
+        foreach (var t in UpcomingTracks) t.RefreshLocalizedProperties();
         RefreshPresetNames();
         if (!_isWaveActive)
         {
@@ -815,6 +809,25 @@ public sealed partial class WaveViewModel : BaseViewModel
             await player.DislikeAndSkipCommand.ExecuteAsync(null);
     }
 
+    private void OnQueueChanged(object? sender, EventArgs args) => RunOnUi(SyncUpcomingTracks);
+
+    private void SyncUpcomingTracks()
+    {
+        if (!_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave) return;
+        UpcomingTracks.ReplaceAll(_audioPlayer.UpcomingQueue.Select(entry => entry.Track));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _audioPlayer.QueueChanged -= OnQueueChanged;
+            _audioPlayer.TrackEnded -= OnAudioPlayerTrackEnded;
+            _audioPlayer.CurrentTrackChanged -= OnAudioPlayerCurrentTrackChanged;
+        }
+        base.Dispose(disposing);
+    }
+
     private void OnAudioPlayerTrackEnded(object? sender, (Track Track, double PlayedSeconds, bool WasSkipped) e)
     {
         if (!_isWaveActive || _audioPlayer.CurrentPlaybackMode != PlaybackMode.Wave)
@@ -860,16 +873,7 @@ public sealed partial class WaveViewModel : BaseViewModel
 
             if (_isWaveActive && track != null)
             {
-                // Remove passed track and all preceding ones from UpcomingTracks
-                var existing = UpcomingTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, track.Id));
-                if (existing != null)
-                {
-                    int idx = UpcomingTracks.IndexOf(existing);
-                    if (idx + 1 >= UpcomingTracks.Count)
-                        UpcomingTracks.ReplaceAll(Array.Empty<Track>());
-                    else
-                        UpcomingTracks.ReplaceAll(UpcomingTracks.Skip(idx + 1).ToList());
-                }
+                SyncUpcomingTracks();
             }
         });
 
@@ -953,18 +957,6 @@ public sealed partial class WaveViewModel : BaseViewModel
                         {
                             RegisterBatchTracks(newTracks, result.BatchId ?? _currentBatchId);
                             _audioPlayer.AppendToQueue(newTracks);
-
-                            RunOnUi(() =>
-                            {
-                                if (!_isWaveActive || Volatile.Read(ref _waveSessionGeneration) != capturedGeneration)
-                                {
-                                    return;
-                                }
-                                foreach (var nt in newTracks)
-                                {
-                                    UpcomingTracks.Add(nt);
-                                }
-                            });
                             break;
                         }
                     }

@@ -12,11 +12,12 @@ namespace YMusic.WinUI.Views.Pages;
 
 public sealed partial class WavePage : Page
 {
+    private void Like_Click(object sender, RoutedEventArgs e) => Helpers.PlayerAnimations.PulseLike(sender);
+
     public WaveViewModel ViewModel { get; }
 
     public WavePage()
     {
-        NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ViewModel = App.GetService<WaveViewModel>();
         InitializeComponent();
     }

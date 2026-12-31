@@ -12,12 +12,16 @@ namespace YMusic.WinUI.Views.Pages;
 
 public sealed partial class ProfilePage : Page
 {
+    private void OutputDevices_Loaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (ViewModel.RefreshDevicesCommand.CanExecute(null)) ViewModel.RefreshDevicesCommand.Execute(null);
+    }
+
     public ProfileViewModel ViewModel { get; }
     private Storyboard? _categoryTransitionStoryboard;
 
     public ProfilePage()
     {
-        NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ViewModel = App.GetService<ProfileViewModel>();
         DataContext = ViewModel;
         InitializeComponent();
@@ -29,6 +33,12 @@ public sealed partial class ProfilePage : Page
                 ViewModel.ShouldScrollToUpdates = false;
                 ScrollToUpdates();
             }
+        };
+
+        Unloaded += (_, _) =>
+        {
+            _categoryTransitionStoryboard?.Stop();
+            _categoryTransitionStoryboard = null;
         };
     }
 

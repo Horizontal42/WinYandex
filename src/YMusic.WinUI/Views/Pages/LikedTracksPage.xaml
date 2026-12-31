@@ -12,7 +12,7 @@
     Loaded="Page_Loaded"
     mc:Ignorable="d">
 
-    <Grid Padding="32,32,32,0">
+    <Grid Padding="24,20,24,0">
         <Grid.RowDefinitions>
             <!-- Header & Controls -->
             <RowDefinition Height="Auto" />
@@ -21,117 +21,75 @@
         </Grid.RowDefinitions>
 
         <!-- 1. Header Section -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,20" Spacing="18">
+        <StackPanel Grid.Row="0" Margin="0,0,12,12" Spacing="12">
             <!-- Title & Info -->
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="3">
                 <TextBlock Text="{x:Bind ViewModel.PageTitle, Mode=OneWay}"
-                           FontSize="30"
+                           FontSize="26"
                            FontWeight="Bold" />
                 <TextBlock Text="{x:Bind ViewModel.FormattedTotalTracks, Mode=OneWay}"
-                           FontSize="13"
+                           FontSize="12"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
 
-            <!-- Actions Row & Search Filter -->
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <controls:CollectionToolbar>
+                <!-- Play All Accent Button -->
+                <Button Command="{x:Bind ViewModel.PlayAllCommand}"
+                        Style="{ThemeResource AccentButtonStyle}"
+                        Height="32"
+                        Padding="14,0"
+                        CornerRadius="16"
+                        helpers:CursorHelper.UseHandCursor="True">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE768;" FontSize="12" />
+                        <TextBlock Text="{x:Bind ViewModel.PlayAllText, Mode=OneWay}" FontWeight="SemiBold" FontSize="12.5" />
+                    </StackPanel>
+                </Button>
 
-                <!-- Left: Action Buttons (Pill) -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Button Command="{x:Bind ViewModel.PlayAllCommand}"
-                            Style="{ThemeResource AccentButtonStyle}"
-                            Height="40"
-                            CornerRadius="20"
-                            Padding="20,0"
-                            helpers:CursorHelper.UseHandCursor="True">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE768;" FontSize="13" />
-                            <TextBlock Text="{x:Bind ViewModel.PlayAllText, Mode=OneWay}"
-                                       FontWeight="SemiBold"
-                                       FontSize="13.5" />
-                        </StackPanel>
-                    </Button>
+                <!-- Shuffle Button -->
+                <Button Command="{x:Bind ViewModel.ShufflePlayAllCommand}"
+                        Height="32"
+                        Width="32"
+                        Padding="0"
+                        AutomationProperties.Name="{x:Bind ViewModel.ShuffleText, Mode=OneWay}"
+                        CornerRadius="16"
+                        helpers:CursorHelper.UseHandCursor="True"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.ShuffleText, Mode=OneWay}">
+                    <FontIcon Glyph="&#xE8B1;" FontSize="13" />
+                </Button>
 
-                    <Button Command="{x:Bind ViewModel.ShufflePlayAllCommand}"
-                            Height="40"
-                            CornerRadius="20"
-                            Padding="18,0"
-                            helpers:CursorHelper.UseHandCursor="True">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE8B1;" FontSize="14" />
-                            <TextBlock Text="{x:Bind ViewModel.ShuffleText, Mode=OneWay}"
-                                       FontWeight="SemiBold"
-                                       FontSize="13.5" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-
-                <!-- Right: Sleek Search Capsule -->
-                <Border Grid.Column="1"
-                        Width="280"
-                        Height="40"
-                        CornerRadius="20"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        VerticalAlignment="Center">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Search Icon (Left) -->
-                        <FontIcon Grid.Column="0"
-                                  Glyph="&#xE721;"
-                                  FontSize="13"
-                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                  Margin="14,0,8,0"
-                                  VerticalAlignment="Center" />
-
-                        <!-- Search Input -->
-                        <TextBox Grid.Column="1"
-                                 Text="{x:Bind ViewModel.SearchFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                <Grid MaxWidth="326">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Margin="0,0,8,0" Height="32">
+                        <TextBox MinWidth="0" MinHeight="32" Padding="30,7,6,6" CornerRadius="16"
+                                 FontSize="12" VerticalContentAlignment="Center"
                                  PlaceholderText="{x:Bind ViewModel.FilterPlaceholder, Mode=OneWay}"
-                                 FontSize="13"
-                                 MinHeight="0"
-                                 BorderThickness="0"
-                                 Background="Transparent"
-                                 VerticalAlignment="Center"
-                                 VerticalContentAlignment="Center"
-                                 Padding="0,0,4,0">
-                            <TextBox.Resources>
-                                <x:Double x:Key="TextControlThemeMinHeight">0</x:Double>
-                                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
-                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
-                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
-                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
-                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
-                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
-                            </TextBox.Resources>
-                        </TextBox>
-
-                        <!-- Clear Filter Button -->
-                        <Button Grid.Column="2"
-                                Click="ClearSearchButton_Click"
-                                Visibility="{x:Bind ViewModel.HasSearchFilter, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                                Width="28"
-                                Height="28"
-                                Margin="0,0,6,0"
-                                Padding="0"
-                                CornerRadius="14"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
-                                helpers:CursorHelper.UseHandCursor="True">
-                            <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Button>
+                                 AutomationProperties.Name="{x:Bind ViewModel.FilterPlaceholder, Mode=OneWay}"
+                                 Text="{x:Bind ViewModel.SearchFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <FontIcon Glyph="&#xE721;" FontSize="12" Margin="11,0,0,0"
+                                  HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Grid>
-                </Border>
-            </Grid>
+                    <ComboBox Grid.Column="1" Height="32" MinHeight="0" MinWidth="0" FontSize="12"
+                              HorizontalAlignment="Stretch" CornerRadius="16" Padding="10,0,0,0"
+                              VerticalContentAlignment="Center"
+                              ToolTipService.ToolTip="{x:Bind ViewModel.SortLabels.Label, Mode=OneWay}"
+                              AutomationProperties.Name="{x:Bind ViewModel.SortLabels.Label, Mode=OneWay}"
+                              SelectedIndex="{x:Bind ViewModel.SortIndex, Mode=TwoWay}">
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.Default, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.TitleAsc, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.TitleDesc, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.ArtistAsc, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.ArtistDesc, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.Short, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.Long, Mode=OneWay}" />
+                        <ComboBoxItem FontSize="12" Content="{x:Bind ViewModel.SortLabels.Cached, Mode=OneWay}" />
+                    </ComboBox>
+                </Grid>
+            </controls:CollectionToolbar>
         </StackPanel>
 
         <!-- 2. Track List with UI Virtualization -->
@@ -168,34 +126,25 @@
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:Track">
                         <Border CornerRadius="8"
+                                BorderThickness="1"
                                 Background="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToTrackHighlightBrushConverter}}"
+                                BorderBrush="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToTrackHighlightBorderBrushConverter}}"
                                 Opacity="{x:Bind TrackOpacity, Mode=OneWay}"
                                 helpers:TrackMenuHelper.Track="{x:Bind}"
                                 Margin="0">
-                            <Grid Height="48" Padding="6,4" ColumnSpacing="12">
+                            <Grid Height="50" Padding="8,4" ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="40" />
                                     <ColumnDefinition Width="2*" />
                                     <ColumnDefinition Width="1*" />
-                                    <ColumnDefinition Width="50" />
-                                    <ColumnDefinition Width="40" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="48" />
+                                    <ColumnDefinition Width="34" />
+                                    <ColumnDefinition Width="34" />
                                 </Grid.ColumnDefinitions>
 
-                                <!-- Accent Indicator Bar -->
-                                <Rectangle Grid.Column="0"
-                                           Width="3"
-                                           Height="18"
-                                           RadiusX="1.5"
-                                           RadiusY="1.5"
-                                           Margin="0,0,6,0"
-                                           Fill="{ThemeResource AccentFillColorDefaultBrush}"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Left"
-                                           Visibility="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-
                                 <!-- Thumbnail -->
-                                <Border Grid.Column="1"
+                                <Border Grid.Column="0"
                                         Width="40"
                                         Height="40"
                                         CornerRadius="6"
@@ -210,9 +159,11 @@
 
                                         <!-- Equalizer Playing Overlay -->
                                         <Grid Visibility="{x:Bind IsCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                                              Background="#B3000000"
+                                              Background="#8C000000"
                                               CornerRadius="6">
                                             <controls:MiniEqualizerControl IsPlaying="{x:Bind IsPlaying, Mode=OneWay}"
+                                                                           Width="18"
+                                                                           Height="18"
                                                                            HorizontalAlignment="Center"
                                                                            VerticalAlignment="Center" />
                                         </Grid>
@@ -220,11 +171,10 @@
                                 </Border>
 
                                 <!-- Title & Artist -->
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
@@ -247,10 +197,10 @@
                                                 Margin="6,0,0,0"
                                                 Visibility="{x:Bind IsReplaced, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                                 Padding="4,1"
-                                                CornerRadius="3"
+                                                CornerRadius="4"
                                                 Background="{ThemeResource AccentFillColorDefaultBrush}"
                                                 VerticalAlignment="Center"
-                                                ToolTipService.ToolTip="Трек подменен FckCensor (Uncensored)">
+                                                ToolTipService.ToolTip="{x:Bind FckBadgeTooltip, Mode=OneWay}">
                                             <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                                 <FontIcon Glyph="&#xE70F;" FontSize="8" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                                                 <TextBlock Text="FCK" FontSize="9" FontWeight="Bold" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
@@ -258,24 +208,9 @@
                                         </Border>
                                         <Border Grid.Column="2"
                                                 Margin="6,0,0,0"
-                                                Visibility="{x:Bind IsCached, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                Padding="4,1"
-                                                CornerRadius="3"
-                                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                BorderThickness="1"
-                                                VerticalAlignment="Center"
-                                                ToolTipService.ToolTip="Saved in offline cache (0 ms)">
-                                            <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                                                <FontIcon Glyph="&#xE896;" FontSize="8" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-                                                <TextBlock Text="CACHED" FontSize="8" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Grid.Column="3"
-                                                Margin="6,0,0,0"
                                                 Visibility="{x:Bind IsAiTrack, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                                 Padding="4,1"
-                                                CornerRadius="3"
+                                                CornerRadius="4"
                                                 Background="#26EF4444"
                                                 BorderBrush="#80EF4444"
                                                 BorderThickness="1"
@@ -298,12 +233,13 @@
                                                    FontSize="12"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                    TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1"
                                                    IsHitTestVisible="False" />
                                     </HyperlinkButton>
                                 </StackPanel>
 
                                 <!-- Album (Clickable) -->
-                                <HyperlinkButton Grid.Column="3"
+                                <HyperlinkButton Grid.Column="2"
                                                  Click="TrackAlbum_Click"
                                                  Tag="{x:Bind}"
                                                  Padding="0"
@@ -313,8 +249,19 @@
                                     <TextBlock Text="{x:Bind AlbumTitle, Mode=OneWay}"
                                                FontSize="12"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               TextTrimming="CharacterEllipsis" />
+                                               TextTrimming="CharacterEllipsis"
+                                               MaxLines="1" />
                                 </HyperlinkButton>
+
+                                <!-- Compact Offline Cache Indicator -->
+                                <FontIcon Grid.Column="3"
+                                          Glyph="&#xE896;"
+                                          FontSize="12"
+                                          Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          Visibility="{x:Bind IsCached, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                          ToolTipService.ToolTip="{x:Bind CachedTooltip, Mode=OneWay}" />
 
                                 <!-- Duration -->
                                 <TextBlock Grid.Column="4"
@@ -328,19 +275,28 @@
                                 <Button Grid.Column="5"
                                         Click="UnlikeButton_Click"
                                         Tag="{x:Bind}"
-                                        Width="36"
-                                        Height="36"
+                                        Width="34"
+                                        Height="34"
                                         Padding="0"
-                                        HorizontalAlignment="Right"
+                                        HorizontalAlignment="Center"
                                         HorizontalContentAlignment="Center"
                                         VerticalContentAlignment="Center"
-                                        CornerRadius="18"
+                                        CornerRadius="17"
                                         Background="Transparent"
                                         BorderBrush="Transparent"
-                                        ToolTipService.ToolTip="Liked (Click to unlike)">
+                                        ToolTipService.ToolTip="{x:Bind IsLiked, Mode=OneWay, Converter={StaticResource BoolToLikeTooltipConverter}}">
                                     <FontIcon Glyph="{x:Bind IsLiked, Mode=OneWay, Converter={StaticResource BoolToLikeGlyphConverter}}"
-                                              FontSize="16"
+                                              FontSize="15"
                                               Foreground="{x:Bind IsLiked, Mode=OneWay, Converter={StaticResource BoolToLikeBrushConverter}}" />
+                                </Button>
+
+                                <!-- Subtle Hover More ("...") Button -->
+                                <Button Grid.Column="6"
+                                        Style="{StaticResource TrackMoreButtonStyle}"
+                                        helpers:TrackMenuHelper.MoreMenuTrack="{x:Bind}"
+                                        AutomationProperties.Name="{x:Bind MoreOptionsTooltip, Mode=OneWay}"
+                                        ToolTipService.ToolTip="{x:Bind MoreOptionsTooltip, Mode=OneWay}">
+                                    <FontIcon Glyph="&#xE712;" FontSize="14" />
                                 </Button>
                             </Grid>
                         </Border>

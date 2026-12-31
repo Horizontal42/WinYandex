@@ -68,8 +68,13 @@
   <data name="Player_Lyrics" xml:space="preserve"><value>Lyrics</value></data>
   <data name="Player_Cached" xml:space="preserve"><value>CACHED</value></data>
   <data name="Player_Quality" xml:space="preserve"><value>Audio Quality</value></data>
+  <data name="Player_QualityLossless" xml:space="preserve"><value>Lossless (FLAC)</value></data>
   <data name="Player_QualityAac" xml:space="preserve"><value>AAC (High)</value></data>
+  <data name="Player_QualityAacMenu" xml:space="preserve"><value>AAC (High, 192–256 kbps)</value></data>
   <data name="Player_QualityMp3" xml:space="preserve"><value>MP3 320 kbps (HQ)</value></data>
+  <data name="Player_QualityMp3Menu" xml:space="preserve"><value>MP3 (High, 320 kbps)</value></data>
+  <data name="Player_QualityBest" xml:space="preserve"><value>Best HQ (MP3 / AAC)</value></data>
+  <data name="Player_QualityLow" xml:space="preserve"><value>Data Saver (LQ)</value></data>
   <data name="Player_QualityDefault" xml:space="preserve"><value>Standard</value></data>
 
   <!-- Lyrics & Drawer -->
@@ -202,9 +207,17 @@
   <data name="Settings_Theme_Light" xml:space="preserve"><value>Light</value></data>
   <data name="Settings_Theme_System" xml:space="preserve"><value>Windows Default</value></data>
   <data name="Settings_PreferredQuality" xml:space="preserve"><value>Preferred Audio Quality</value></data>
-  <data name="Settings_PreferredQuality_Aac" xml:space="preserve"><value>AAC (192-256 kbps)</value></data>
-  <data name="Settings_PreferredQuality_Mp3" xml:space="preserve"><value>MP3 HQ (320 kbps)</value></data>
-  <data name="Settings_PreferredQuality_High" xml:space="preserve"><value>Highest Available</value></data>
+  <data name="Settings_PreferredQuality_Lossless" xml:space="preserve"><value>Lossless (FLAC) • Uncompressed</value></data>
+  <data name="Settings_PreferredQuality_Aac" xml:space="preserve"><value>AAC (192–256 kbps) • Recommended</value></data>
+  <data name="Settings_PreferredQuality_Mp3" xml:space="preserve"><value>MP3 (320 kbps) • Constant Bitrate</value></data>
+  <data name="Settings_PreferredQuality_High" xml:space="preserve"><value>Best HQ (MP3 / AAC)</value></data>
+  <data name="Settings_PreferredQuality_Low" xml:space="preserve"><value>Data Saver (LQ, 64–128 kbps)</value></data>
+  <data name="Quality_Pref_Lossless" xml:space="preserve"><value>Lossless (FLAC)</value></data>
+  <data name="Quality_Pref_Aac" xml:space="preserve"><value>AAC (HQ)</value></data>
+  <data name="Quality_Pref_Mp3" xml:space="preserve"><value>MP3 (320 kbps)</value></data>
+  <data name="Quality_Pref_Best" xml:space="preserve"><value>Best HQ</value></data>
+  <data name="Quality_Pref_Low" xml:space="preserve"><value>Data Saver (LQ)</value></data>
+  <data name="Quality_FallbackNote" xml:space="preserve"><value>FLAC unavailable for this track — playing HQ</value></data>
   <data name="Settings_Gapless" xml:space="preserve"><value>Gapless Preload at 80%</value></data>
   <data name="Settings_GaplessDesc" xml:space="preserve"><value>Eliminates buffering and delays between tracks</value></data>
   <data name="Settings_Equalizer" xml:space="preserve"><value>10-Band Equalizer</value></data>
@@ -272,4 +285,83 @@
   <data name="Overlay_Liked" xml:space="preserve"><value>ADDED TO LIKED</value></data>
   <data name="Overlay_Unliked" xml:space="preserve"><value>REMOVED FROM LIKED</value></data>
   <data name="Overlay_Volume" xml:space="preserve"><value>VOLUME</value></data>
+  <data name="Queue_Tab" xml:space="preserve"><value>Queue</value></data>
+  <data name="Queue_Lyrics" xml:space="preserve"><value>Lyrics</value></data>
+  <data name="Queue_UpNext" xml:space="preserve"><value>Up next</value></data>
+  <data name="Queue_History" xml:space="preserve"><value>History</value></data>
+  <data name="Queue_Recent" xml:space="preserve"><value>Recently played</value></data>
+  <data name="Queue_Empty" xml:space="preserve"><value>The queue is empty</value></data>
+  <data name="Queue_HistoryEmpty" xml:space="preserve"><value>No recently played tracks</value></data>
+  <data name="Queue_Clear" xml:space="preserve"><value>Clear upcoming</value></data>
+  <data name="Queue_Remove" xml:space="preserve"><value>Remove from queue</value></data>
+  <data name="Queue_Setting" xml:space="preserve"><value>Queue button</value></data>
+  <data name="Queue_SettingDesc" xml:space="preserve"><value>Show the queue button on the player bar</value></data>
+  <data name="Sleep_Title" xml:space="preserve"><value>Sleep timer</value></data>
+  <data name="Sleep_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Sleep_Minutes" xml:space="preserve"><value>{0} min</value></data>
+  <data name="Sleep_End" xml:space="preserve"><value>End of current track</value></data>
+  <data name="Sleep_Badge" xml:space="preserve"><value>Track end</value></data>
+  <data name="Sort_Label" xml:space="preserve"><value>Sort tracks</value></data>
+  <data name="Sort_Default" xml:space="preserve"><value>Default order</value></data>
+  <data name="Sort_TitleAsc" xml:space="preserve"><value>Title A–Z</value></data>
+  <data name="Sort_TitleDesc" xml:space="preserve"><value>Title Z–A</value></data>
+  <data name="Sort_ArtistAsc" xml:space="preserve"><value>Artist A–Z</value></data>
+  <data name="Sort_ArtistDesc" xml:space="preserve"><value>Artist Z–A</value></data>
+  <data name="Sort_Short" xml:space="preserve"><value>Shortest first</value></data>
+  <data name="Sort_Long" xml:space="preserve"><value>Longest first</value></data>
+  <data name="Sort_Cached" xml:space="preserve"><value>Cached first</value></data>
+  <data name="Audio_OutputDeviceTitle" xml:space="preserve"><value>Output device</value></data>
+  <data name="Audio_RefreshDevicesText" xml:space="preserve"><value>Refresh list</value></data>
+  <data name="Audio_DefaultOutputText" xml:space="preserve"><value>System default</value></data>
+  <data name="Audio_MissingOutputText" xml:space="preserve"><value>Unavailable · using system default</value></data>
+  <data name="Audio_OutputErrorText" xml:space="preserve"><value>Could not list audio devices</value></data>
+  <data name="Audio_SpeedText" xml:space="preserve"><value>Playback speed</value></data>
+  <data name="Audio_PresetNameText" xml:space="preserve"><value>Preset name</value></data>
+  <data name="Audio_SavePresetText" xml:space="preserve"><value>Save preset</value></data>
+  <data name="Audio_DeletePresetText" xml:space="preserve"><value>Delete preset</value></data>
+  <data name="Audio_PresetErrorText" xml:space="preserve"><value>Enter a unique preset name</value></data>
+  <data name="Audio_SmallerLyricsText" xml:space="preserve"><value>Decrease lyrics size</value></data>
+  <data name="Audio_LargerLyricsText" xml:space="preserve"><value>Increase lyrics size</value></data>
+  <data name="Audio_CopyLyricsText" xml:space="preserve"><value>Copy lyrics</value></data>
+  <data name="Audio_LyricsCopiedText" xml:space="preserve"><value>Lyrics copied</value></data>
+  <data name="Audio_LyricsCopyErrorText" xml:space="preserve"><value>Could not copy lyrics</value></data>
+  <data name="Explore_UpcomingReleases" xml:space="preserve"><value>Coming Soon · Pre-saves</value></data>
+  <data name="Track_CachedTooltip" xml:space="preserve"><value>Saved in offline cache</value></data>
+  <data name="Track_MoreOptions" xml:space="preserve"><value>More options</value></data>
+  <data name="Fck_RestoreTrack" xml:space="preserve"><value>Restore via FckCensor...</value></data>
+  <data name="Fck_EditReplacement" xml:space="preserve"><value>Edit replacement (FckCensor)...</value></data>
+  <data name="Fck_ReplaceTrack" xml:space="preserve"><value>Replace track (FckCensor)...</value></data>
+  <data name="Fck_RemoveReplacement" xml:space="preserve"><value>Remove replacement (FckCensor)</value></data>
+  <data name="Fck_Toast_Replaced" xml:space="preserve"><value>Track replaced (FckCensor)</value></data>
+  <data name="Fck_Toast_MetadataSaved" xml:space="preserve"><value>Track metadata saved (FckCensor)</value></data>
+  <data name="Fck_Toast_SaveFailed" xml:space="preserve"><value>Failed to save track replacement</value></data>
+  <data name="Fck_Toast_Restored" xml:space="preserve"><value>Track restored to original</value></data>
+  <data name="Fck_Toast_Reported" xml:space="preserve"><value>Thank you! Track will be added soon.</value></data>
+  <data name="Fck_Dialog_Title" xml:space="preserve"><value>Replace Track &amp; Metadata (FckCensor)</value></data>
+  <data name="Fck_Dialog_RestoreTitle" xml:space="preserve"><value>Restore Track via FckCensor</value></data>
+  <data name="Fck_Dialog_UnavailableHint" xml:space="preserve"><value>Select a local audio file to restore playback of this unavailable track.</value></data>
+  <data name="Fck_Dialog_AudioLabel" xml:space="preserve"><value>Audio file (optional)</value></data>
+  <data name="Fck_Dialog_AudioPlaceholder" xml:space="preserve"><value>Keep current audio stream</value></data>
+  <data name="Fck_Dialog_Browse" xml:space="preserve"><value>Browse...</value></data>
+  <data name="Fck_Dialog_TitleLabel" xml:space="preserve"><value>Track title</value></data>
+  <data name="Fck_Dialog_TitlePlaceholder" xml:space="preserve"><value>Enter track title</value></data>
+  <data name="Fck_Dialog_VersionLabel" xml:space="preserve"><value>Version (optional)</value></data>
+  <data name="Fck_Dialog_VersionPlaceholder" xml:space="preserve"><value>e.g. Explicit, Remix, Live</value></data>
+  <data name="Fck_Dialog_ArtistsLabel" xml:space="preserve"><value>Artists (comma-separated)</value></data>
+  <data name="Fck_Dialog_ArtistsPlaceholder" xml:space="preserve"><value>Artist 1, Artist 2</value></data>
+  <data name="Fck_Dialog_CoverLabel" xml:space="preserve"><value>Cover (URL or local file)</value></data>
+  <data name="Fck_Dialog_CoverPlaceholder" xml:space="preserve"><value>https://... or pick an image</value></data>
+  <data name="Fck_Dialog_PickImage" xml:space="preserve"><value>Image...</value></data>
+  <data name="Fck_Dialog_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Fck_Dialog_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Fck_Stats_Remote" xml:space="preserve"><value>Remote database</value></data>
+  <data name="Fck_Stats_Local" xml:space="preserve"><value>Local overrides</value></data>
+  <data name="Fck_Stats_Exceptions" xml:space="preserve"><value>Exceptions</value></data>
+  <data name="Fck_RefreshDb" xml:space="preserve"><value>Refresh database</value></data>
+  <data name="Fck_ClearLocalDb" xml:space="preserve"><value>Clear local database</value></data>
+  <data name="Fck_ClearConfirmTitle" xml:space="preserve"><value>Clear local FckCensor database?</value></data>
+  <data name="Fck_ClearConfirmBody" xml:space="preserve"><value>All local audio files, custom track metadata, and exceptions will be deleted. The remote list_v2 database will not be affected.</value></data>
+  <data name="Fck_ClearConfirmButton" xml:space="preserve"><value>Clear</value></data>
+  <data name="Fck_Toast_DbRefreshed" xml:space="preserve"><value>FckCensor database refreshed: {0} tracks</value></data>
+  <data name="Fck_Toast_LocalDbCleared" xml:space="preserve"><value>Local FckCensor database cleared</value></data>
 </root>

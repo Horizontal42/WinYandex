@@ -191,6 +191,9 @@ public sealed partial class SearchViewModel : BaseViewModel
         OnPropertyChanged(nameof(PlaylistsTitle));
         OnPropertyChanged(nameof(SeeAllPlaylistsText));
         OnPropertyChanged(nameof(LoadMoreTracksText));
+        foreach (var t in Tracks) t.RefreshLocalizedProperties();
+        foreach (var t in TopTracks) t.RefreshLocalizedProperties();
+        foreach (var a in Albums) a.RefreshLocalizedProperties();
         UpdateSuggestionChips();
     }
 

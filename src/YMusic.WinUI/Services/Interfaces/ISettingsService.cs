@@ -8,6 +8,9 @@ public interface ISettingsService
 {
     AudioQualityPreference PreferredQuality { get; set; }
     bool NormalizeVolume { get; set; }
+    string PreferredAudioOutputDeviceId { get; set; }
+    double PlaybackRate { get; set; }
+    double LyricsFontScale { get; set; }
     bool GaplessPreloadEnabled { get; set; }
     bool DiscordRpcEnabled { get; set; }
     string DiscordRpcDetailsTemplate { get; set; }
@@ -52,6 +55,12 @@ public interface ISettingsService
     bool ShowPlaylistsInNav { get; set; }
     bool ShowSearchInNav { get; set; }
 
+    int WindowWidth { get; set; }
+    int WindowHeight { get; set; }
+    int WindowX { get; set; }
+    int WindowY { get; set; }
+    bool IsWindowMaximized { get; set; }
+    bool ShowQueueButton { get; set; }
     bool ShowLyricsButton { get; set; }
     bool ShowEqualizerButton { get; set; }
     bool ShowQualityBadge { get; set; }

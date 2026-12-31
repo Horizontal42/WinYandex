@@ -21,6 +21,9 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
     private const string UserAgentHeader = "YandexMusicDesktopAppWindows/5.29.1";
     private const string ClientHeader = "YandexMusicDesktopAppWindows/5.29.1";
     private const int MaxCacheEntries = 200;
+    private const int MaxAlbumCacheEntries = 80;
+    private const int MaxPlaylistCacheEntries = 40;
+    private const int MaxUpcomingAlbumCacheEntries = 100;
 
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
@@ -127,6 +130,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             _albumWithTracksCache.Clear();
             _playlistWithTracksCache.Clear();
             _lyricsCache.Clear();
+            _geniusSectionsCache.Clear();
             _streamInfoCache.Clear();
             _knownUpcomingAlbums.Clear();
 
@@ -148,11 +152,11 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         _trackLikesGate.Dispose();
     }
 
-    private static void TrimCacheIfNeeded<TKey, TValue>(ConcurrentDictionary<TKey, TValue> cache) where TKey : notnull
+    private static void TrimCacheIfNeeded<TKey, TValue>(ConcurrentDictionary<TKey, TValue> cache, int maxEntries = MaxCacheEntries) where TKey : notnull
     {
-        if (cache.Count > MaxCacheEntries)
+        if (cache.Count > maxEntries)
         {
-            int toRemove = cache.Count - (MaxCacheEntries / 2);
+            int toRemove = cache.Count - Math.Max(1, maxEntries / 2);
             foreach (var key in cache.Keys)
             {
                 if (toRemove-- <= 0) break;
@@ -1296,6 +1300,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                                 alb.IsPreorder = true;
                                 alb.IsLiked = true;
                                 _presavedAlbumIds.Add(alb.Id);
+                                TrimCacheIfNeeded(_knownUpcomingAlbums, MaxUpcomingAlbumCacheEntries);
                                 _knownUpcomingAlbums[alb.Id] = alb;
                             }
                         }
@@ -1886,53 +1891,54 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         return url;
     }
 
-    public async Task<(string? Url, StreamAudioQuality? Quality)> GetTrackStreamInfoAsync(string trackId, CancellationToken cancellationToken = default)
+    public Task<(string? Url, StreamAudioQuality? Quality)> GetTrackStreamInfoAsync(string trackId, CancellationToken cancellationToken = default) =>
+        GetTrackStreamInfoAsync(trackId, null, cancellationToken);
+
+    public async Task<(string? Url, StreamAudioQuality? Quality)> GetTrackStreamInfoAsync(
+        string trackId,
+        AudioQualityPreference? overridePreference,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(trackId))
         {
             return (null, null);
         }
 
-        var preference = PreferredQuality;
+        var preference = overridePreference ?? PreferredQuality;
         string cacheKey = $"{preference}:{trackId}";
         if (_streamInfoCache.TryGetValue(cacheKey, out var cached) && cached.Expiry > DateTime.UtcNow)
         {
             return (cached.Url, cached.Quality);
         }
 
-        string query = StreamFileInfo.CreateQuery(trackId, preference, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        foreach (string endpoint in new[] { "resources/v2/file-info", "get-file-info" })
+        var primary = await TryFetchStreamFileInfoAsync(trackId, preference, cancellationToken).ConfigureAwait(false);
+        if (primary.Stop)
         {
-            using var response = await SendRequestAsync(HttpMethod.Get, $"{endpoint}?{query}", null,
-                cancellationToken, StreamFileInfo.Client).ConfigureAwait(false);
-            if (response?.StatusCode == HttpStatusCode.Unauthorized)
+            return (null, null);
+        }
+
+        if (primary.Url != null && primary.Quality != null)
+        {
+            TrimCacheIfNeeded(_streamInfoCache);
+            _streamInfoCache[cacheKey] = (primary.Url, primary.Quality, DateTime.UtcNow.AddMinutes(45));
+            return (primary.Url, primary.Quality);
+        }
+
+        // Lossless requests can be rejected (e.g. 403/unsupported) on tracks or accounts without FLAC.
+        // Fall back to HQ file-info before trying legacy download-info.
+        if (preference == AudioQualityPreference.Lossless)
+        {
+            var hqFallback = await TryFetchStreamFileInfoAsync(trackId, AudioQualityPreference.HighestBitrate, cancellationToken).ConfigureAwait(false);
+            if (hqFallback.Stop)
             {
                 return (null, null);
-            }
-            if (response == null || !response.IsSuccessStatusCode)
-            {
-                continue;
             }
 
-            var fileJson = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            if (fileJson.Contains("not-available-for-other-regions", StringComparison.OrdinalIgnoreCase))
+            if (hqFallback.Url != null && hqFallback.Quality != null)
             {
-                RegionRestrictionDetected?.Invoke(this, EventArgs.Empty);
-                return (null, null);
-            }
-            try
-            {
-                var stream = StreamFileInfo.Parse(fileJson);
-                if (stream.Url != null && stream.Quality != null)
-                {
-                    TrimCacheIfNeeded(_streamInfoCache);
-                    _streamInfoCache[cacheKey] = (stream.Url, stream.Quality, DateTime.UtcNow.AddMinutes(45));
-                    return stream;
-                }
-            }
-            catch (JsonException)
-            {
-                Debug.WriteLine($"[Stream] Invalid file info response from {endpoint}.");
+                TrimCacheIfNeeded(_streamInfoCache);
+                _streamInfoCache[cacheKey] = (hqFallback.Url, hqFallback.Quality, DateTime.UtcNow.AddMinutes(45));
+                return (hqFallback.Url, hqFallback.Quality);
             }
         }
 
@@ -1971,6 +1977,13 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
         switch (preference)
         {
+            case AudioQualityPreference.LowQuality:
+                selectedInfo = candidates
+                    .OrderBy(x => x.BitrateInKbps > 0 ? x.BitrateInKbps : int.MaxValue)
+                    .ThenByDescending(x => string.Equals(x.Codec, "aac", StringComparison.OrdinalIgnoreCase))
+                    .FirstOrDefault();
+                break;
+
             case AudioQualityPreference.AacPreferred:
                 selectedInfo = candidates
                     .OrderByDescending(x => string.Equals(x.Codec, "aac", StringComparison.OrdinalIgnoreCase) && x.BitrateInKbps >= 192)
@@ -1989,6 +2002,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                     .FirstOrDefault();
                 break;
 
+            case AudioQualityPreference.Lossless:
             case AudioQualityPreference.HighestBitrate:
             default:
                 selectedInfo = candidates
@@ -2021,7 +2035,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         var quality = new StreamAudioQuality
         {
             Codec = selectedInfo.Codec,
-            BitrateInKbps = selectedInfo.BitrateInKbps
+            BitrateInKbps = selectedInfo.BitrateInKbps,
+            Transport = "raw"
         };
 
         if (!string.IsNullOrEmpty(directUrl))
@@ -2031,6 +2046,48 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
 
         return (directUrl, quality);
+    }
+
+    private async Task<(string? Url, StreamAudioQuality? Quality, bool Stop)> TryFetchStreamFileInfoAsync(
+        string trackId,
+        AudioQualityPreference preference,
+        CancellationToken cancellationToken)
+    {
+        string query = StreamFileInfo.CreateQuery(trackId, preference, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        foreach (string endpoint in new[] { "resources/v2/file-info", "get-file-info" })
+        {
+            using var response = await SendRequestAsync(HttpMethod.Get, $"{endpoint}?{query}", null,
+                cancellationToken, StreamFileInfo.Client).ConfigureAwait(false);
+            if (response?.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return (null, null, true);
+            }
+            if (response == null || !response.IsSuccessStatusCode)
+            {
+                continue;
+            }
+
+            var fileJson = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (fileJson.Contains("not-available-for-other-regions", StringComparison.OrdinalIgnoreCase))
+            {
+                RegionRestrictionDetected?.Invoke(this, EventArgs.Empty);
+                return (null, null, true);
+            }
+            try
+            {
+                var stream = StreamFileInfo.Parse(fileJson);
+                if (stream.Url != null && stream.Quality != null)
+                {
+                    return (stream.Url, stream.Quality, false);
+                }
+            }
+            catch (JsonException)
+            {
+                Debug.WriteLine($"[Stream] Invalid file info response from {endpoint}.");
+            }
+        }
+
+        return (null, null, false);
     }
 
     public async Task<RotorStationResult?> StartRotorSessionAsync(
@@ -2368,11 +2425,17 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
                     if (idList.Count > 0)
                     {
-                        // Load top 40 new releases to display a rich, smooth horizontal scroll list
-                        var loadedAlbums = await GetAlbumsAsync(idList.Take(40), cancellationToken).ConfigureAwait(false);
+                        var targetIds = idList.Distinct().Take(50).ToList();
+                        var originalOrder = new Dictionary<long, int>(targetIds.Count);
+                        for (int i = 0; i < targetIds.Count; i++)
+                        {
+                            originalOrder[targetIds[i]] = i;
+                        }
+
+                        var loadedAlbums = await GetAlbumsAsync(targetIds, cancellationToken).ConfigureAwait(false);
                         if (loadedAlbums.Count > 0)
                         {
-                            return loadedAlbums;
+                            return SortNewReleases(loadedAlbums, originalOrder);
                         }
                     }
                 }
@@ -2421,7 +2484,40 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             System.Diagnostics.Debug.WriteLine($"[API GetNewReleases Warning] {ex.Message}");
         }
 
-        return albums;
+        return SortNewReleases(albums, null);
+    }
+
+    private static IReadOnlyList<Album> SortNewReleases(IReadOnlyList<Album> albums, IReadOnlyDictionary<long, int>? originalOrder)
+    {
+        if (albums.Count <= 1) return albums;
+
+        var indexed = new List<(Album Album, int Index)>(albums.Count);
+        for (int i = 0; i < albums.Count; i++)
+        {
+            var album = albums[i];
+            int idx = originalOrder != null && originalOrder.TryGetValue(album.Id, out int mapped) ? mapped : i;
+            indexed.Add((album, idx));
+        }
+
+        // Released albums first: strictly descending by ReleaseDate (fallback Year -> original index).
+        var released = indexed
+            .Where(x => !x.Album.IsPreSave)
+            .OrderByDescending(x => x.Album.ParsedReleaseDate.HasValue)
+            .ThenByDescending(x => x.Album.ParsedReleaseDate ?? DateTime.MinValue)
+            .ThenByDescending(x => x.Album.HasExactReleaseDate)
+            .ThenByDescending(x => x.Album.Year ?? 0)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Album);
+
+        // Upcoming pre-saves separated after released albums: soonest release date first.
+        var upcoming = indexed
+            .Where(x => x.Album.IsPreSave)
+            .OrderBy(x => x.Album.ParsedReleaseDate.HasValue ? 0 : 1)
+            .ThenBy(x => x.Album.ParsedReleaseDate ?? DateTime.MaxValue)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Album);
+
+        return released.Concat(upcoming).ToList();
     }
 
     public async Task<IReadOnlyList<Track>> GetChartTracksAsync(CancellationToken cancellationToken = default)
@@ -2526,7 +2622,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                     }
                 }
 
-                TrimCacheIfNeeded(_playlistWithTracksCache);
+                TrimCacheIfNeeded(_playlistWithTracksCache, MaxPlaylistCacheEntries);
                 _playlistWithTracksCache[cacheKey] = (playlist, DateTime.UtcNow);
             }
 
@@ -2555,6 +2651,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Album>>(json, _jsonOptions);
                 if (apiResult?.Result != null && !apiResult.Result.IsNotFound && !string.IsNullOrWhiteSpace(apiResult.Result.Title))
                 {
+                    TrimCacheIfNeeded(_albumWithTracksCache, MaxAlbumCacheEntries);
                     _albumWithTracksCache[albumId] = (apiResult.Result, DateTime.UtcNow);
                     return apiResult.Result;
                 }
@@ -2564,6 +2661,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             var fallbackAlbum = await GetAlbumAsync(albumId, cancellationToken).ConfigureAwait(false);
             if (fallbackAlbum != null)
             {
+                TrimCacheIfNeeded(_albumWithTracksCache, MaxAlbumCacheEntries);
                 _albumWithTracksCache[albumId] = (fallbackAlbum, DateTime.UtcNow);
                 return fallbackAlbum;
             }
@@ -2576,6 +2674,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             var fallbackAlbum = await GetAlbumAsync(albumId, cancellationToken).ConfigureAwait(false);
             if (fallbackAlbum != null)
             {
+                TrimCacheIfNeeded(_albumWithTracksCache, MaxAlbumCacheEntries);
                 _albumWithTracksCache[albumId] = (fallbackAlbum, DateTime.UtcNow);
                 return fallbackAlbum;
             }
@@ -2602,6 +2701,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 {
                     res.UpcomingAlbum.IsPreorder = true;
                     res.UpcomingAlbum.IsLiked = IsAlbumLiked(res.UpcomingAlbum.Id);
+                    TrimCacheIfNeeded(_knownUpcomingAlbums, MaxUpcomingAlbumCacheEntries);
                     _knownUpcomingAlbums[res.UpcomingAlbum.Id] = res.UpcomingAlbum;
                 }
                 if (res.UpcomingAlbums != null)
@@ -2610,6 +2710,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                     {
                         ua.IsPreorder = true;
                         ua.IsLiked = IsAlbumLiked(ua.Id);
+                        TrimCacheIfNeeded(_knownUpcomingAlbums, MaxUpcomingAlbumCacheEntries);
                         _knownUpcomingAlbums[ua.Id] = ua;
                     }
                 }

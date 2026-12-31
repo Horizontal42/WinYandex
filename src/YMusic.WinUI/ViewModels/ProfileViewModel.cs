@@ -43,6 +43,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
     private readonly IGameOverlayService _gameOverlayService;
     private readonly IThemeService _themeService;
     private readonly ICustomThemeService _customThemeService;
+    private readonly IFckCensorService _fckCensorService;
+    private readonly EventHandler<string> _fckReplacementChangedHandler;
 
     private readonly string _appDataDir;
     private readonly string _profileCachePath;
@@ -136,8 +138,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     [ObservableProperty]
     private bool _isEqualizerEnabled;
 
-    [ObservableProperty]
-    private ObservableCollection<string> _availablePresets = new();
+    public ReadOnlyObservableCollection<string> AvailablePresets => _equalizerService.PresetNames;
 
     [ObservableProperty]
     private string _selectedEqualizerPreset = "Flat";
@@ -267,7 +268,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     private bool _isShowSearchInNavEnabled = true;
 
     [ObservableProperty]
-    private bool _isShowLyricsButtonEnabled = true;
+    private bool _isShowQueueButtonEnabled = true;
 
     [ObservableProperty]
     private bool _isShowEqualizerButtonEnabled = true;
@@ -357,8 +358,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string ShowSearchDesc => IsRussian ? "Отображать строку поиска и пункт в боковом меню" : "Show search box and item in sidebar";
 
     public string PlayerModularTitle => IsRussian ? "Нижний плеер" : "Bottom Player Bar";
-    public string ShowLyricsTitle => IsRussian ? "Кнопка текста песен и караоке" : "Lyrics & Karaoke Button";
-    public string ShowLyricsDesc => IsRussian ? "Показывать кнопку открытия текста песни на панели плеера" : "Show button to open fullscreen lyrics";
+    public string ShowQueueTitle => Loc?["Queue_Setting"] ?? string.Empty;
+    public string ShowQueueDesc => Loc?["Queue_SettingDesc"] ?? string.Empty;
     public string ShowEqualizerTitle => IsRussian ? "Кнопка эквалайзера" : "Equalizer Button";
     public string ShowEqualizerDesc => IsRussian ? "Быстрый доступ к 10-полосному эквалайзеру на панели плеера" : "Quick access to 10-band equalizer on player bar";
     public string ShowQualityBadgeTitle => IsRussian ? "Индикатор качества звука" : "Audio Quality Indicator";
@@ -397,6 +398,62 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
     public string NormalizeVolumeTitle => IsRussian ? "Нормализация громкости (EBU R128)" : "Volume Normalization (EBU R128)";
     public string NormalizeVolumeDesc => IsRussian ? "Выравнивает громкость всех треков до целевого уровня -14 LUFS с защитой от клиппинга (True Peak)" : "Aligns track loudness to standard -14 LUFS target with True Peak anti-clipping protection";
+
+    public string OutputDeviceTitle => App.Loc["Audio_OutputDeviceTitle"];
+    public string RefreshDevicesText => App.Loc["Audio_RefreshDevicesText"];
+    public string DefaultOutputText => App.Loc["Audio_DefaultOutputText"];
+    public string MissingOutputText => App.Loc["Audio_MissingOutputText"];
+    public string OutputErrorText => App.Loc["Audio_OutputErrorText"];
+
+    public sealed record OutputOption(string Id, string Name);
+    private IReadOnlyList<OutputOption> _availableOutputs = [];
+    private bool _deviceListFailed;
+
+    [ObservableProperty]
+    private IReadOnlyList<OutputOption> _outputOptions = [];
+
+    [ObservableProperty]
+    private OutputOption? _selectedOutput;
+
+    partial void OnSelectedOutputChanged(OutputOption? value)
+    {
+        if (value != null) _settingsService.PreferredAudioOutputDeviceId = value.Id;
+    }
+
+    [RelayCommand]
+    private async Task RefreshDevicesAsync()
+    {
+        try
+        {
+            var devices = await _audioPlayer.GetAudioOutputDevicesAsync();
+            _availableOutputs = devices.Select(d => new OutputOption(d.Id, d.Name)).ToArray();
+            _deviceListFailed = false;
+        }
+        catch
+        {
+            _deviceListFailed = true;
+        }
+        UpdateDeviceOptions();
+    }
+
+    private void UpdateDeviceOptions()
+    {
+        var id = _settingsService.PreferredAudioOutputDeviceId;
+        var options = new List<OutputOption> { new("", DefaultOutputText) };
+        options.AddRange(_availableOutputs);
+        var selected = options.Find(o => o.Id == id);
+        if (selected == null)
+        {
+            selected = new OutputOption(id, MissingOutputText);
+            options.Add(selected);
+        }
+        OutputOptions = options;
+        if (SelectedOutput == selected) OnPropertyChanged(nameof(SelectedOutput));
+        else SelectedOutput = selected;
+        OnPropertyChanged(nameof(OutputDeviceLabel));
+    }
+
+    public string OutputDeviceLabel => _deviceListFailed ? OutputErrorText : OutputDeviceTitle;
 
     public string GaplessTitle => IsRussian ? "Бесшовное воспроизведение и предзагрузка" : "Gapless Playback & Background Preloading";
     public string GaplessDesc => IsRussian ? "Предзагрузка следующего трека и текста на 80% для устранения пауз и буферизации" : "Preloads the next track stream and lyrics at 80% progress to eliminate buffering pauses";
@@ -553,9 +610,132 @@ public sealed partial class ProfileViewModel : BaseViewModel
         catch { }
     }
 
-    public string FckCensorTitle => "FckCensor (разблокировка цензуры)";
+    public string FckCensorTitle => IsRussian ? "FckCensor (разблокировка цензуры)" : "FckCensor (Uncensored Audio)";
     public string FckCensorDesc => IsRussian ? "Автоматически предпочитать оригинальные треки без цензуры вместо заглушенных версий" : "Automatically prefer original explicit and uncensored versions of tracks over sanitized edits";
     public string FckCensorAuthorCreditText => IsRussian ? "Оригинальный проект: Hazzz895 / FckCensor (GitHub)" : "Original project: Hazzz895 / FckCensor (GitHub)";
+
+    private string GetFckLoc(string key, string ruFallback, string enFallback)
+    {
+        var val = Loc?[key];
+        if (!string.IsNullOrEmpty(val) && val != key) return val;
+        return IsRussian ? ruFallback : enFallback;
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FckRemoteCountText))]
+    private int _fckRemoteCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FckLocalCountText))]
+    [NotifyPropertyChangedFor(nameof(HasFckLocalData))]
+    private int _fckLocalCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FckExceptionsCountText))]
+    [NotifyPropertyChangedFor(nameof(HasFckLocalData))]
+    private int _fckExceptionsCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRefreshFckDb))]
+    private bool _isRefreshingFckDb;
+
+    public bool CanRefreshFckDb => !IsRefreshingFckDb;
+    public bool HasFckLocalData => FckLocalCount > 0 || FckExceptionsCount > 0;
+
+    public string FckRemoteCountText => FckRemoteCount.ToString("N0");
+    public string FckLocalCountText => FckLocalCount.ToString("N0");
+    public string FckExceptionsCountText => FckExceptionsCount.ToString("N0");
+
+    public string FckRemoteCountLabel => GetFckLoc("Fck_Stats_Remote", "В базе (list_v2)", "Remote database");
+    public string FckLocalCountLabel => GetFckLoc("Fck_Stats_Local", "Локальные подмены", "Local overrides");
+    public string FckExceptionsCountLabel => GetFckLoc("Fck_Stats_Exceptions", "Исключения", "Exceptions");
+    public string FckRefreshDbButtonText => GetFckLoc("Fck_RefreshDb", "Обновить базу", "Refresh database");
+    public string FckClearLocalDbButtonText => GetFckLoc("Fck_ClearLocalDb", "Очистить локальную базу", "Clear local database");
+
+    public void RefreshFckCensorStats()
+    {
+        RunOnUi(() =>
+        {
+            FckRemoteCount = _fckCensorService.RemoteReplacementCount;
+            FckLocalCount = _fckCensorService.LocalReplacementCount;
+            FckExceptionsCount = _fckCensorService.ExceptionsCount;
+        });
+    }
+
+    [RelayCommand]
+    public async Task RefreshFckCensorDatabaseAsync()
+    {
+        if (IsRefreshingFckDb) return;
+        IsRefreshingFckDb = true;
+        try
+        {
+            await _fckCensorService.InitializeAsync().ConfigureAwait(false);
+            RefreshFckCensorStats();
+            int remoteCount = _fckCensorService.RemoteReplacementCount;
+            RunOnUi(() =>
+            {
+                string tpl = GetFckLoc("Fck_Toast_DbRefreshed", "База FckCensor обновлена: {0} треков", "FckCensor database refreshed: {0} tracks");
+                ShowNotification(string.Format(tpl, remoteCount));
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Profile FckRefresh Error] {ex.Message}");
+        }
+        finally
+        {
+            RunOnUi(() => IsRefreshingFckDb = false);
+        }
+    }
+
+    [RelayCommand]
+    public async Task ClearFckCensorLocalDatabaseAsync()
+    {
+        var xamlRoot = App.MainWindow?.Content?.XamlRoot;
+        if (xamlRoot == null) return;
+
+        var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            Title = GetFckLoc("Fck_ClearConfirmTitle", "Очистить локальную базу FckCensor?", "Clear local FckCensor database?"),
+            Content = new Microsoft.UI.Xaml.Controls.TextBlock
+            {
+                Text = GetFckLoc("Fck_ClearConfirmBody",
+                    "Все локальные аудиофайлы, изменённые метаданные и исключения будут удалены. Удалённая база list_v2 останется нетронутой.",
+                    "All local audio files, custom track metadata, and exceptions will be deleted. The remote list_v2 database will not be affected."),
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                FontSize = 13
+            },
+            PrimaryButtonText = GetFckLoc("Fck_ClearConfirmButton", "Очистить", "Clear"),
+            CloseButtonText = GetFckLoc("Fck_Dialog_Cancel", "Отмена", "Cancel"),
+            DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Primary,
+            PrimaryButtonStyle = Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("AccentButtonStyle", out var styleObj) ? styleObj as Microsoft.UI.Xaml.Style : null
+        };
+
+        try
+        {
+            var result = await dialog.ShowAsync();
+            if (result != Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary)
+            {
+                return;
+            }
+        }
+        catch
+        {
+            return;
+        }
+
+        try
+        {
+            await _fckCensorService.ClearLocalDatabaseAsync().ConfigureAwait(false);
+            RefreshFckCensorStats();
+            RunOnUi(() => ShowNotification(GetFckLoc("Fck_Toast_LocalDbCleared", "Локальная база FckCensor очищена", "Local FckCensor database cleared")));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Profile FckClear Error] {ex.Message}");
+        }
+    }
 
     [RelayCommand]
     public async Task OpenFckCensorRepoAsync()
@@ -698,7 +878,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         IUpdateService updateService,
         IGameOverlayService gameOverlayService,
         IThemeService themeService,
-        ICustomThemeService customThemeService)
+        ICustomThemeService customThemeService,
+        IFckCensorService fckCensorService)
     {
         _musicService = musicService;
         _credentialStorage = credentialStorage;
@@ -714,6 +895,10 @@ public sealed partial class ProfileViewModel : BaseViewModel
         _gameOverlayService = gameOverlayService;
         _themeService = themeService;
         _customThemeService = customThemeService;
+        _fckCensorService = fckCensorService;
+        _fckReplacementChangedHandler = (_, _) => RefreshFckCensorStats();
+        _fckCensorService.TrackReplacementChanged += _fckReplacementChangedHandler;
+        RefreshFckCensorStats();
         _customThemeService.ThemesChanged += (s, e) => RefreshThemeOptions();
         _themeService.ThemeChanged += (_, _) => RunOnUi(UpdateCommunityThemesState);
 
@@ -753,6 +938,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
             RunOnUi(() =>
             {
                 CalculateCacheSize();
+                RefreshFckCensorStats();
 
                 if (CommunityThemes.Count == 0)
                 {
@@ -773,17 +959,32 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
     }
 
+    private static int QualityToIndex(AudioQualityPreference preference) => preference switch
+    {
+        AudioQualityPreference.Lossless => 0,
+        AudioQualityPreference.AacPreferred => 1,
+        AudioQualityPreference.Mp3Preferred => 2,
+        AudioQualityPreference.HighestBitrate => 3,
+        AudioQualityPreference.LowQuality => 4,
+        _ => 1
+    };
+
+    private static AudioQualityPreference IndexToQuality(int index) => index switch
+    {
+        0 => AudioQualityPreference.Lossless,
+        1 => AudioQualityPreference.AacPreferred,
+        2 => AudioQualityPreference.Mp3Preferred,
+        3 => AudioQualityPreference.HighestBitrate,
+        4 => AudioQualityPreference.LowQuality,
+        _ => AudioQualityPreference.AacPreferred
+    };
+
     private void LoadSettingsState()
     {
         _isInitializingSettings = true;
         try
         {
-            SelectedQualityIndex = _settingsService.PreferredQuality switch
-            {
-                AudioQualityPreference.AacPreferred => 0,
-                AudioQualityPreference.Mp3Preferred => 1,
-                _ => 2
-            };
+            SelectedQualityIndex = QualityToIndex(_settingsService.PreferredQuality);
 
             IsNormalizeVolumeEnabled = _settingsService.NormalizeVolume;
             IsGaplessPreloadEnabled = _settingsService.GaplessPreloadEnabled;
@@ -867,7 +1068,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
             IsShowPlaylistsInNavEnabled = _settingsService.ShowPlaylistsInNav;
             IsShowSearchInNavEnabled = _settingsService.ShowSearchInNav;
 
-            IsShowLyricsButtonEnabled = _settingsService.ShowLyricsButton;
+            IsShowQueueButtonEnabled = _settingsService.ShowQueueButton;
             IsShowEqualizerButtonEnabled = _settingsService.ShowEqualizerButton;
             IsShowQualityBadgeEnabled = _settingsService.ShowQualityBadge;
             IsCompactPlayerVolumeEnabled = _settingsService.CompactPlayerVolume;
@@ -880,11 +1081,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
             IsEqualizerEnabled = _equalizerService.IsEnabled;
 
-            AvailablePresets.Clear();
-            foreach (var preset in _equalizerService.Presets)
-            {
-                AvailablePresets.Add(preset.Name);
-            }
             SelectedEqualizerPreset = _equalizerService.CurrentPresetName;
             IsCommunityThemesExpanded = _settingsService.IsCommunityThemesExpanded;
         }
@@ -902,12 +1098,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
         {
             if (propName == nameof(ISettingsService.PreferredQuality))
             {
-                int newIndex = _settingsService.PreferredQuality switch
-                {
-                    AudioQualityPreference.AacPreferred => 0,
-                    AudioQualityPreference.Mp3Preferred => 1,
-                    _ => 2
-                };
+                int newIndex = QualityToIndex(_settingsService.PreferredQuality);
                 if (SelectedQualityIndex != newIndex) SelectedQualityIndex = newIndex;
             }
             else if (propName == nameof(ISettingsService.NormalizeVolume))
@@ -1065,9 +1256,9 @@ public sealed partial class ProfileViewModel : BaseViewModel
             {
                 if (IsShowSearchInNavEnabled != _settingsService.ShowSearchInNav) IsShowSearchInNavEnabled = _settingsService.ShowSearchInNav;
             }
-            else if (propName == nameof(ISettingsService.ShowLyricsButton))
+            else if (propName == nameof(ISettingsService.ShowQueueButton))
             {
-                if (IsShowLyricsButtonEnabled != _settingsService.ShowLyricsButton) IsShowLyricsButtonEnabled = _settingsService.ShowLyricsButton;
+                if (IsShowQueueButtonEnabled != _settingsService.ShowQueueButton) IsShowQueueButtonEnabled = _settingsService.ShowQueueButton;
             }
             else if (propName == nameof(ISettingsService.ShowEqualizerButton))
             {
@@ -1128,18 +1319,15 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         if (_isInitializingSettings) return;
 
-        var pref = value switch
-        {
-            0 => AudioQualityPreference.AacPreferred,
-            1 => AudioQualityPreference.Mp3Preferred,
-            _ => AudioQualityPreference.HighestBitrate
-        };
+        var pref = IndexToQuality(value);
         _settingsService.PreferredQuality = pref;
-        string qualityName = value switch
+        string qualityName = pref switch
         {
-            0 => (IsRussian ? "AAC (Рекомендуется)" : "AAC Preferred"),
-            1 => "MP3 320k",
-            _ => (IsRussian ? "Наивысший битрейт" : "Highest Bitrate")
+            AudioQualityPreference.Lossless => Loc?["Quality_Pref_Lossless"] ?? "Lossless (FLAC)",
+            AudioQualityPreference.AacPreferred => Loc?["Quality_Pref_Aac"] ?? "AAC (HQ)",
+            AudioQualityPreference.Mp3Preferred => Loc?["Quality_Pref_Mp3"] ?? (IsRussian ? "MP3 (320 кбит/с)" : "MP3 (320 kbps)"),
+            AudioQualityPreference.LowQuality => Loc?["Quality_Pref_Low"] ?? (IsRussian ? "Экономия трафика (LQ)" : "Data Saver (LQ)"),
+            _ => Loc?["Quality_Pref_Best"] ?? (IsRussian ? "Максимальный HQ" : "Best HQ")
         };
         ShowNotification(IsRussian ? $"Качество аудио обновлено: {qualityName}" : $"Audio quality updated to: {qualityName}");
     }
@@ -1464,10 +1652,10 @@ public sealed partial class ProfileViewModel : BaseViewModel
         _settingsService.ShowSearchInNav = value;
     }
 
-    partial void OnIsShowLyricsButtonEnabledChanged(bool value)
+    partial void OnIsShowQueueButtonEnabledChanged(bool value)
     {
         if (_isInitializingSettings) return;
-        _settingsService.ShowLyricsButton = value;
+        _settingsService.ShowQueueButton = value;
     }
 
     partial void OnIsShowEqualizerButtonEnabledChanged(bool value)
@@ -2057,6 +2245,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
     protected override void OnLanguageChanged()
     {
         base.OnLanguageChanged();
+        OnPropertyChanged(nameof(OutputDeviceTitle));
+        OnPropertyChanged(nameof(RefreshDevicesText));
+        OnPropertyChanged(nameof(DefaultOutputText));
+        OnPropertyChanged(nameof(MissingOutputText));
+        OnPropertyChanged(nameof(OutputErrorText));
+        UpdateDeviceOptions();
         UpdateOptionCollections();
 
         OnPropertyChanged(nameof(TitleText));
@@ -2111,6 +2305,11 @@ public sealed partial class ProfileViewModel : BaseViewModel
         OnPropertyChanged(nameof(FckCensorTitle));
         OnPropertyChanged(nameof(FckCensorDesc));
         OnPropertyChanged(nameof(FckCensorAuthorCreditText));
+        OnPropertyChanged(nameof(FckRemoteCountLabel));
+        OnPropertyChanged(nameof(FckLocalCountLabel));
+        OnPropertyChanged(nameof(FckExceptionsCountLabel));
+        OnPropertyChanged(nameof(FckRefreshDbButtonText));
+        OnPropertyChanged(nameof(FckClearLocalDbButtonText));
         OnPropertyChanged(nameof(SloplessTitle));
         OnPropertyChanged(nameof(SloplessDesc));
         OnPropertyChanged(nameof(SloplessAuthorCreditText));
@@ -2198,8 +2397,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         OnPropertyChanged(nameof(ShowSearchTitle));
         OnPropertyChanged(nameof(ShowSearchDesc));
         OnPropertyChanged(nameof(PlayerModularTitle));
-        OnPropertyChanged(nameof(ShowLyricsTitle));
-        OnPropertyChanged(nameof(ShowLyricsDesc));
+        OnPropertyChanged(nameof(ShowQueueTitle));
+        OnPropertyChanged(nameof(ShowQueueDesc));
         OnPropertyChanged(nameof(ShowEqualizerTitle));
         OnPropertyChanged(nameof(ShowEqualizerDesc));
         OnPropertyChanged(nameof(ShowQualityBadgeTitle));
@@ -2250,18 +2449,11 @@ public sealed partial class ProfileViewModel : BaseViewModel
         {
             int qIdx = SelectedQualityIndex;
             QualityOptions.Clear();
-            if (IsRussian)
-            {
-                QualityOptions.Add("AAC (192–256 kbps) • Рекомендуется");
-                QualityOptions.Add("MP3 (320 kbps) • Постоянный битрейт");
-                QualityOptions.Add("Наивысший доступный битрейт");
-            }
-            else
-            {
-                QualityOptions.Add("AAC (192–256 kbps) • Recommended");
-                QualityOptions.Add("MP3 (320 kbps) • Constant Bitrate");
-                QualityOptions.Add("Highest Bitrate Available");
-            }
+            QualityOptions.Add(Loc?["Settings_PreferredQuality_Lossless"] ?? (IsRussian ? "Lossless (FLAC) • Без потерь" : "Lossless (FLAC) • Uncompressed"));
+            QualityOptions.Add(Loc?["Settings_PreferredQuality_Aac"] ?? (IsRussian ? "AAC (192–256 кбит/с) • Рекомендуется" : "AAC (192–256 kbps) • Recommended"));
+            QualityOptions.Add(Loc?["Settings_PreferredQuality_Mp3"] ?? (IsRussian ? "MP3 (320 кбит/с) • Постоянный битрейт" : "MP3 (320 kbps) • Constant Bitrate"));
+            QualityOptions.Add(Loc?["Settings_PreferredQuality_High"] ?? (IsRussian ? "Наивысший HQ (MP3 / AAC)" : "Best HQ (MP3 / AAC)"));
+            QualityOptions.Add(Loc?["Settings_PreferredQuality_Low"] ?? (IsRussian ? "Экономия трафика (LQ, 64–128 кбит/с)" : "Data Saver (LQ, 64–128 kbps)"));
             SelectedQualityIndex = qIdx;
 
             RefreshThemeOptionsInternal();
@@ -2775,5 +2967,14 @@ public sealed partial class ProfileViewModel : BaseViewModel
     private void ToggleCommunityThemesExpanded()
     {
         IsCommunityThemesExpanded = !IsCommunityThemesExpanded;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _fckCensorService.TrackReplacementChanged -= _fckReplacementChangedHandler;
+        }
+        base.Dispose(disposing);
     }
 }

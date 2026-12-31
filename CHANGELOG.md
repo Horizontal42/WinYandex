@@ -3,6 +3,33 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.0] — 2026-12-31
+
+### Audio & Playback
+* **Lossless (FLAC) & Data Saver (LQ)**: added streaming FLAC support (including `encraw` AES-128-CTR decryption with audio header validation and local caching) with seamless fallback to HQ when unavailable, plus a low-bitrate `LQ` mode for slow connections.
+* **Audio Output Device Selector**: pick specific headphones, speakers, or virtual audio cables in sound settings while preserving playback position on switch.
+* **Queue UI & Play History**: added upcoming queue management in Now Playing and PlayerBar (drag-and-drop reorder, item removal, clear upcoming) plus a recently played history view.
+* **Sleep Timer & Playback Speed**: added a sleep timer (15/30/45/60 min or end of track with smooth fade-out) and playback speed control from `0.5×` to `2.0×`.
+* **Custom Equalizer Presets**: save and delete personal 10-band equalizer presets.
+
+### Navigation & Library
+* **Navigation History**: added a Back/Forward stack with mouse side buttons (`XButton1`/`XButton2`) and `Alt+Left` / `Alt+Right` shortcuts.
+* **Track Sorting**: added sorting in Liked Tracks, albums, and playlists by default order, title, artist, duration, and cached status.
+* **New Releases Ordering**: sorted Home New Releases strictly descending by release date (newest on the left) and separated upcoming pre-saves from released albums.
+* **Window State Persistence**: saves and restores window size, position, and maximized state with multi-monitor bounds validation.
+
+### Interface & Performance
+* **Track Row Redesign**: eliminated active-row layout shifts, refined the compact mini-equalizer overlay, polished accent highlights for Light, Dark, and Custom Themes, and replaced the heavy `CACHED` pill with a lightweight icon.
+* **Now Playing Polish**: added composite cover transition animations, karaoke lyrics font-size controls, copy-lyrics button, and like-button pulse animation.
+* **Formatted In-App Release Notes**: update release notes in Settings now render Markdown via `RichTextBlock` (headings, lists, bold, inline code, links).
+* **Reduced RAM Usage**: removed `NavigationCacheMode.Required` from Profile, Search, and Wave pages, enforced `DecodePixelWidth` across covers, cleared hidden Now Playing backdrop textures, and added gentle working-set trimming on minimize to tray.
+
+### FckCensor (v2.2.0 Parity)
+* **Extended `list_v2.json` Parsing**: parses extra track and album metadata (`version`, `durationMs`, `artists`, `albums`, `releaseDate`, virtual entities) and checks `supportedVersions`.
+* **Manual Replacement Editor**: replaced the plain file picker with a metadata dialog (optional audio file, title, version, artists, cover URL/file) and added a quick "Restore via FckCensor" action for unavailable tracks.
+* **Database Controls in Settings**: displays live counters for remote/local replacements and exceptions, with manual refresh and local database clear actions.
+
+---
 ## [1.0.0] — 2026-12-30
 
 ### Interface & Layout
