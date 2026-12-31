@@ -363,17 +363,21 @@ public sealed partial class ArtistViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            if (token.IsCancellationRequested || generation != _loadGeneration) return;
-            await _musicService.EnsureLikedArtistsLoadedAsync().ConfigureAwait(false);
-            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
 
-            // Fetch artist brief-info, full direct discography, and compilations in parallel
+            // Start all network calls in parallel instead of waterfalling on EnsureLiked*
+            var ensureLikedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var ensureLikedArtistsTask = SafeAsync(_musicService.EnsureLikedArtistsLoadedAsync());
             var briefInfoTask = _musicService.GetArtistBriefInfoAsync(artistId, token);
             var directAlbumsTask = _musicService.GetArtistDirectAlbumsAsync(artistId, cancellationToken: token);
             var alsoAlbumsTask = _musicService.GetArtistAlsoAlbumsAsync(artistId, cancellationToken: token);
+            _ = LoadCollectionTracksAsync(artistId, generation, token);
 
-            await Task.WhenAll(briefInfoTask, directAlbumsTask, alsoAlbumsTask).ConfigureAwait(false);
+            await Task.WhenAll(briefInfoTask, directAlbumsTask, alsoAlbumsTask, ensureLikedTracksTask, ensureLikedArtistsTask).ConfigureAwait(false);
             if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             var briefInfo = await briefInfoTask;
@@ -401,42 +405,15 @@ public sealed partial class ArtistViewModel : BaseViewModel
                 }
             }
 
-            // Fetch user liked tracks to find collection tracks for this artist
-            List<Track> artistCollectionTracks = new();
-            try
-            {
-                var allLiked = await _musicService.GetLikedTracksAsync().ConfigureAwait(false);
-                string currentArtistName = briefInfo?.Artist?.Name ?? ArtistName;
-                artistCollectionTracks = allLiked
-                    .Where(t => (t.Artists != null && t.Artists.Any(a => a.Id == artistId)) ||
-                                (!string.IsNullOrWhiteSpace(currentArtistName) && t.ArtistNames.Contains(currentArtistName, StringComparison.OrdinalIgnoreCase)))
-                    .ToList();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] Collection tracks warning: {ex.Message}");
-            }
-
             if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             RunOnUi(() =>
             {
-                if (token.IsCancellationRequested || generation != _loadGeneration) return;
+                if (token.IsCancellationRequested || generation != _loadGeneration || ArtistId != artistId) return;
                 PopularTracks.Clear();
-                CollectionTracks.Clear();
-                DisplayCollectionTracks.Clear();
-                IsCollectionExpanded = false;
                 AllAlbums.Clear();
                 AlsoAlbums.Clear();
                 DisplayAlbums.Clear();
-
-                foreach (var ct in artistCollectionTracks)
-                {
-                    CollectionTracks.Add(ct);
-                }
-                HasCollectionTracks = CollectionTracks.Count > 0;
-                UpdateDisplayCollectionTracks();
-                OnPropertyChanged(nameof(CollectionTracksCountText));
 
                 if (briefInfo?.Artist != null)
                 {
@@ -579,7 +556,6 @@ public sealed partial class ArtistViewModel : BaseViewModel
             {
                 SetBusy(false);
             }
-            cts.Dispose();
         }
     }
 
@@ -637,7 +613,7 @@ public sealed partial class ArtistViewModel : BaseViewModel
         if (album.TrackCount <= 3) return true;
         if (!string.IsNullOrWhiteSpace(album.Genre) &&
             (album.Genre.Contains("single", StringComparison.OrdinalIgnoreCase) ||
-             album.Genre.Contains("ep", StringComparison.OrdinalIgnoreCase)))
+             System.Text.RegularExpressions.Regex.IsMatch(album.Genre, @"\bep\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
         {
             return true;
         }
@@ -662,6 +638,35 @@ public sealed partial class ArtistViewModel : BaseViewModel
         OnPropertyChanged(nameof(CanExpandCollection));
         OnPropertyChanged(nameof(CollectionExpandText));
         OnPropertyChanged(nameof(CollectionExpandGlyph));
+    }
+
+    private async Task LoadCollectionTracksAsync(long artistId, int generation, CancellationToken token)
+    {
+        try
+        {
+            var allLiked = await _musicService.GetLikedTracksAsync().ConfigureAwait(false);
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+
+            var matches = allLiked
+                .Where(t => t.Artists != null && t.Artists.Any(a => a.Id == artistId))
+                .ToList();
+
+            if (token.IsCancellationRequested || generation != _loadGeneration) return;
+
+            RunOnUi(() =>
+            {
+                if (token.IsCancellationRequested || generation != _loadGeneration || ArtistId != artistId) return;
+                CollectionTracks.Clear();
+                CollectionTracks.AddRange(matches);
+                HasCollectionTracks = CollectionTracks.Count > 0;
+                UpdateDisplayCollectionTracks();
+                OnPropertyChanged(nameof(CollectionTracksCountText));
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ArtistViewModel] Collection tracks warning: {ex.Message}");
+        }
     }
 
     [RelayCommand]

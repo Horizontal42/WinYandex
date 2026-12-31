@@ -998,9 +998,6 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            await _musicService.EnsureLikedPlaylistsLoadedAsync().ConfigureAwait(false);
-
             long effectiveUid = playlist.Uid > 0 ? playlist.Uid : (playlist.Owner?.Uid ?? 0);
             if (effectiveUid <= 0)
             {
@@ -1015,7 +1012,16 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 playlist.Uid = effectiveUid;
             }
 
-            var fullPlaylist = await _musicService.GetPlaylistWithTracksAsync(effectiveUid, playlist.Kind).ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[PlaylistsViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedPlaylistsTask = SafeAsync(_musicService.EnsureLikedPlaylistsLoadedAsync());
+            var playlistTask = _musicService.GetPlaylistWithTracksAsync(effectiveUid, playlist.Kind);
+            await Task.WhenAll(likedTracksTask, likedPlaylistsTask, playlistTask).ConfigureAwait(false);
+            var fullPlaylist = await playlistTask;
             if (fullPlaylist != null)
             {
                 if (fullPlaylist.Uid <= 0 && effectiveUid > 0)
@@ -1166,9 +1172,16 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            await _musicService.EnsureLikedAlbumsLoadedAsync().ConfigureAwait(false);
-            var fullAlbum = await _musicService.GetAlbumWithTracksAsync(album.Id).ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[PlaylistsViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedAlbumsTask = SafeAsync(_musicService.EnsureLikedAlbumsLoadedAsync());
+            var albumTask = _musicService.GetAlbumWithTracksAsync(album.Id);
+            await Task.WhenAll(likedTracksTask, likedAlbumsTask, albumTask).ConfigureAwait(false);
+            var fullAlbum = await albumTask;
             if (fullAlbum == null || fullAlbum.IsNotFound || string.IsNullOrWhiteSpace(fullAlbum.Title))
             {
                 fullAlbum = await _musicService.GetAlbumAsync(album.Id).ConfigureAwait(false);
