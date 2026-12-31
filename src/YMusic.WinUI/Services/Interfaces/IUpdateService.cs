@@ -10,7 +10,11 @@ namespace YMusic.WinUI.Services.Interfaces;
 public interface IUpdateService
 {
     string CurrentVersion { get; }
+    bool IsVelopackInstalled { get; }
+    bool IsUpdateReadyToInstall { get; }
+    UpdateInfo? PendingUpdate { get; }
     Task<UpdateInfo> CheckForUpdatesAsync(CancellationToken ct = default);
     Task<string> DownloadUpdateAsync(UpdateInfo update, IProgress<(double Percentage, long DownloadedBytes, long TotalBytes)>? progress = null, CancellationToken ct = default);
-    void InstallAndRestart(string installerFilePath);
+    void InstallAndRestart(string? installerFilePath = null);
+    void SchedulePendingUpdateOnExit();
 }

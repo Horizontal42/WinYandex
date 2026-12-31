@@ -231,6 +231,9 @@ public sealed partial class ProfileViewModel : BaseViewModel
     private int _selectedLanguageIndex;
 
     [ObservableProperty]
+    private int _selectedUpdateModeIndex;
+
+    [ObservableProperty]
     private int _selectedCategoryIndex = 1;
 
     private bool _isProfileSectionLoaded = true;
@@ -336,12 +339,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
     [ObservableProperty]
     private bool _isShowChartOnHomeEnabled = true;
 
-    [ObservableProperty]
-    private string? _notificationMessage;
-
-    [ObservableProperty]
-    private bool _hasNotification;
-
     public ObservableCollection<string> QualityOptions { get; } = new();
     public ObservableCollection<string> GameOverlayPositionOptions { get; } = new();
     public ObservableCollection<string> ThemeOptions { get; } = new();
@@ -364,6 +361,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public ObservableCollection<string> CacheLimitOptions { get; } = new();
     public ObservableCollection<string> SloplessBehaviorOptions { get; } = new();
     public ObservableCollection<string> SloplessDetectionModeOptions { get; } = new();
+    public ObservableCollection<string> UpdateModeOptions { get; } = new();
 
     public IReadOnlyList<AccentPreset> AvailableAccents => _themeService.AvailableAccents;
     public IReadOnlyList<ThemePreset> AvailableThemes => _themeService.AvailableThemes;
@@ -372,7 +370,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
     public string TitleText => IsRussian ? "Профиль и настройки" : "Profile & Settings";
     public string SubtitleText => IsRussian ? "Управление аккаунтом Яндекса, воспроизведением и настройками приложения" : "Manage your Yandex account, playback preferences, and application options";
-    public string NotificationTitle => IsRussian ? "Настройки" : "Settings";
     public string CopyUserIdTooltip => IsRussian ? "Скопировать User ID" : "Copy User ID";
     public string RefreshButtonText => IsRussian ? "Обновить" : "Refresh";
     public string SignOutButtonText => IsRussian ? "Выйти" : "Sign Out";
@@ -905,9 +902,24 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string SwitchDisabledText => IsRussian ? "Отключено" : "Disabled";
 
     public string CheckUpdatesButtonText => IsRussian ? "Проверить обновления" : "Check for Updates";
-    public string DownloadUpdateButtonText => IsRussian ? "Скачать и обновить" : "Download & Install";
+    public bool IsUpdateReadyToInstall => AvailableUpdate?.IsReadyToInstall == true || _updateService.IsUpdateReadyToInstall;
+    public string DownloadUpdateButtonText => IsUpdateReadyToInstall
+        ? (Loc?["Update_Modal_InstallRestart"] is { } s && s != "Update_Modal_InstallRestart" ? s : (IsRussian ? "Обновить и перезапустить" : "Update & Restart"))
+        : (IsRussian ? "Скачать и обновить" : "Download & Install");
     public string UpdateSectionTitle => IsRussian ? "Обновления" : "Updates";
     public string ReleaseNotesTitle => IsRussian ? "Что нового:" : "Release notes:";
+    public string UpdateChannelBadgeText => _updateService.IsVelopackInstalled
+        ? (IsRussian ? "Velopack • дельта-обновления" : "Velopack • Delta Updates")
+        : (IsRussian ? "Portable / ручной режим" : "Portable / Manual");
+    public string UpdateModeTitle => GetUpdateLoc("Update_Mode_Title", "Режим обновлений", "Update mode");
+    public string UpdateModeDesc => GetUpdateLoc("Update_Mode_Desc", "Выберите, как скачивать и устанавливать новые версии приложения", "Choose how new versions are downloaded and installed");
+
+    private string GetUpdateLoc(string key, string ruFallback, string enFallback)
+    {
+        var val = Loc?[key];
+        if (!string.IsNullOrEmpty(val) && val != key) return val;
+        return IsRussian ? ruFallback : enFallback;
+    }
 
     public ProfileViewModel(
         IYandexMusicService musicService,
@@ -1048,6 +1060,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
             SelectedGameOverlayPositionIndex = _settingsService.GameOverlayPosition;
             IsMinimizeToTrayEnabled = _settingsService.MinimizeToTrayOnClose;
             IsTrackNotificationsEnabled = _settingsService.TrackNotificationsEnabled;
+            SelectedUpdateModeIndex = _settingsService.AutoUpdateMode switch
+            {
+                "notify" => 1,
+                "manual" => 2,
+                _ => 0
+            };
             IsFckCensorEnabled = _settingsService.FckCensorEnabled;
             IsSloplessEnabled = _settingsService.SloplessEnabled;
             SloplessBehaviorIndex = _settingsService.SloplessBehavior switch
@@ -1366,15 +1384,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
         var pref = IndexToQuality(value);
         _settingsService.PreferredQuality = pref;
-        string qualityName = pref switch
-        {
-            AudioQualityPreference.Lossless => Loc?["Quality_Pref_Lossless"] ?? "Lossless (FLAC)",
-            AudioQualityPreference.AacPreferred => Loc?["Quality_Pref_Aac"] ?? "AAC (HQ)",
-            AudioQualityPreference.Mp3Preferred => Loc?["Quality_Pref_Mp3"] ?? (IsRussian ? "MP3 (320 кбит/с)" : "MP3 (320 kbps)"),
-            AudioQualityPreference.LowQuality => Loc?["Quality_Pref_Low"] ?? (IsRussian ? "Экономия трафика (LQ)" : "Data Saver (LQ)"),
-            _ => Loc?["Quality_Pref_Best"] ?? (IsRussian ? "Максимальный HQ" : "Best HQ")
-        };
-        ShowNotification(IsRussian ? $"Качество аудио обновлено: {qualityName}" : $"Audio quality updated to: {qualityName}");
     }
 
     partial void OnIsNormalizeVolumeEnabledChanged(bool value)
@@ -1411,9 +1420,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         if (_isInitializingSettings) return;
         _settingsService.ObsOverlayEnabled = value;
-        ShowNotification(value
-            ? (IsRussian ? "OBS Overlay сервер запущен." : "OBS Overlay server started.")
-            : (IsRussian ? "OBS Overlay сервер остановлен." : "OBS Overlay server stopped."));
     }
 
     partial void OnIsAutoplayWaveEnabledChanged(bool value)
@@ -1483,9 +1489,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         if (_isInitializingSettings) return;
         _settingsService.TrackNotificationsEnabled = value;
-        ShowNotification(value
-            ? (IsRussian ? "Уведомления на рабочем столе о смене трека включены." : "Desktop notifications enabled for track changes.")
-            : (IsRussian ? "Уведомления на рабочем столе отключены." : "Desktop notifications disabled."));
     }
 
     partial void OnIsFckCensorEnabledChanged(bool value)
@@ -1493,18 +1496,12 @@ public sealed partial class ProfileViewModel : BaseViewModel
         if (_isInitializingSettings) return;
         _settingsService.FckCensorEnabled = value;
         _ = _audioPlayer.ReloadCurrentTrackQualityAsync();
-        ShowNotification(value
-            ? (IsRussian ? "FckCensor включен: воспроизводятся нецензурированные версии." : "FckCensor enabled: Uncensored audio active.")
-            : (IsRussian ? "FckCensor выключен." : "FckCensor disabled."));
     }
 
     partial void OnIsSloplessEnabledChanged(bool value)
     {
         if (_isInitializingSettings) return;
         _settingsService.SloplessEnabled = value;
-        ShowNotification(value
-            ? (IsRussian ? "Slopless включен: ИИ-музыка фильтруется." : "Slopless enabled: AI music filtering active.")
-            : (IsRussian ? "Slopless выключен." : "Slopless disabled."));
     }
 
     partial void OnSloplessBehaviorIndexChanged(int value)
@@ -1551,9 +1548,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         if (_isInitializingSettings) return;
         _settingsService.AudioCacheEnabled = value;
-        ShowNotification(value
-            ? (IsRussian ? "Дисковый аудио-кэш включен." : "Audio Disk Cache enabled.")
-            : (IsRussian ? "Дисковый аудио-кэш выключен." : "Audio Disk Cache disabled."));
     }
 
     partial void OnSelectedCacheLimitIndexChanged(int value)
@@ -1573,9 +1567,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
         _settingsService.CacheSizeLimitMb = limit;
         _audioCacheService.EnforceCacheLimit();
         CalculateCacheSize();
-        ShowNotification(limit > 0
-            ? (IsRussian ? $"Лимит дискового кэша установлен на {limit} МБ." : $"Audio cache limit set to {limit} MB.")
-            : (IsRussian ? "Лимит дискового кэша отключен (без ограничений)." : "Audio cache limit set to Unlimited."));
     }
 
     partial void OnSelectedThemeIndexChanged(int value)
@@ -1612,7 +1603,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
         _themeService.ApplyAccentColor(preset.Hex);
         CurrentAccentHex = preset.Hex;
         CustomHexInput = preset.Hex;
-        ShowNotification(IsRussian ? $"Акцентный цвет: {preset.Name}" : $"Accent color: {preset.NameEn}");
     }
 
     [RelayCommand]
@@ -1624,7 +1614,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
         _themeService.ApplyAccentColor(hex);
         CurrentAccentHex = _settingsService.AccentColorHex;
         CustomHexInput = CurrentAccentHex;
-        ShowNotification(IsRussian ? $"Пользовательский цвет применен: {CurrentAccentHex}" : $"Custom accent applied: {CurrentAccentHex}");
     }
 
     partial void OnSelectedFontIndexChanged(int value)
@@ -1643,14 +1632,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
         {
             shell.ApplyFont(font);
         }
-
-        string fontName = value switch
-        {
-            1 => "Segoe UI",
-            2 => "Yandex Sans",
-            _ => "Inter"
-        };
-        ShowNotification(IsRussian ? $"Шрифт интерфейса изменён: {fontName}." : $"UI font changed to: {fontName}.");
     }
 
     partial void OnSelectedLanguageIndexChanged(int value)
@@ -1663,8 +1644,17 @@ public sealed partial class ProfileViewModel : BaseViewModel
         {
             Loc.CurrentLanguage = lang;
         }
+    }
 
-        ShowNotification(IsRussian ? "Настройки сохранены." : "Settings saved.");
+    partial void OnSelectedUpdateModeIndexChanged(int value)
+    {
+        if (_isInitializingSettings) return;
+        _settingsService.AutoUpdateMode = value switch
+        {
+            1 => "notify",
+            2 => "manual",
+            _ => "auto"
+        };
     }
 
     partial void OnIsShowWaveInNavEnabledChanged(bool value)
@@ -2173,14 +2163,16 @@ public sealed partial class ProfileViewModel : BaseViewModel
     {
         AvailableUpdate = update;
         IsUpdateAvailable = update.IsUpdateAvailable;
+        OnPropertyChanged(nameof(IsUpdateReadyToInstall));
+        OnPropertyChanged(nameof(DownloadUpdateButtonText));
 
         if (update.IsUpdateAvailable)
         {
             NewVersionTag = $"v{update.LatestVersion}";
             UpdateReleaseNotes = update.GetReleaseNotes(IsRussian);
-            UpdateStatusText = IsRussian
-                ? $"Доступна новая версия: {NewVersionTag}!"
-                : $"New version available: {NewVersionTag}!";
+            UpdateStatusText = update.IsReadyToInstall
+                ? (IsRussian ? $"Обновление {NewVersionTag} готово к установке!" : $"Update {NewVersionTag} is ready to install!")
+                : (IsRussian ? $"Доступна новая версия: {NewVersionTag}!" : $"New version available: {NewVersionTag}!");
         }
     }
 
@@ -2197,14 +2189,16 @@ public sealed partial class ProfileViewModel : BaseViewModel
             var update = await _updateService.CheckForUpdatesAsync();
             AvailableUpdate = update;
             IsUpdateAvailable = update.IsUpdateAvailable;
+            OnPropertyChanged(nameof(IsUpdateReadyToInstall));
+            OnPropertyChanged(nameof(DownloadUpdateButtonText));
 
             if (update.IsUpdateAvailable)
             {
                 NewVersionTag = $"v{update.LatestVersion}";
                 UpdateReleaseNotes = update.GetReleaseNotes(IsRussian);
-                UpdateStatusText = IsRussian
-                    ? $"Доступна новая версия: {NewVersionTag}!"
-                    : $"New version available: {NewVersionTag}!";
+                UpdateStatusText = update.IsReadyToInstall
+                    ? (IsRussian ? $"Обновление {NewVersionTag} готово к установке!" : $"Update {NewVersionTag} is ready to install!")
+                    : (IsRussian ? $"Доступна новая версия: {NewVersionTag}!" : $"New version available: {NewVersionTag}!");
             }
             else
             {
@@ -2229,6 +2223,13 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public async Task DownloadAndInstallUpdateAsync()
     {
         if (AvailableUpdate == null || IsDownloadingUpdate) return;
+
+        if (AvailableUpdate.IsReadyToInstall || _updateService.IsUpdateReadyToInstall)
+        {
+            UpdateProgressText = IsRussian ? "Перезапуск для установки..." : "Restarting to install...";
+            _updateService.InstallAndRestart(null);
+            return;
+        }
 
         IsDownloadingUpdate = true;
         UpdateDownloadProgress = 0;
@@ -2300,7 +2301,6 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
         OnPropertyChanged(nameof(TitleText));
         OnPropertyChanged(nameof(SubtitleText));
-        OnPropertyChanged(nameof(NotificationTitle));
         OnPropertyChanged(nameof(CopyUserIdTooltip));
         OnPropertyChanged(nameof(RefreshButtonText));
         OnPropertyChanged(nameof(SignOutButtonText));
@@ -2468,9 +2468,13 @@ public sealed partial class ProfileViewModel : BaseViewModel
         OnPropertyChanged(nameof(SwitchEnabledText));
         OnPropertyChanged(nameof(SwitchDisabledText));
         OnPropertyChanged(nameof(CheckUpdatesButtonText));
+        OnPropertyChanged(nameof(IsUpdateReadyToInstall));
         OnPropertyChanged(nameof(DownloadUpdateButtonText));
         OnPropertyChanged(nameof(UpdateSectionTitle));
         OnPropertyChanged(nameof(ReleaseNotesTitle));
+        OnPropertyChanged(nameof(UpdateChannelBadgeText));
+        OnPropertyChanged(nameof(UpdateModeTitle));
+        OnPropertyChanged(nameof(UpdateModeDesc));
 
         if (AvailableUpdate != null)
         {
@@ -2646,6 +2650,15 @@ public sealed partial class ProfileViewModel : BaseViewModel
                     "Track AI score only"
                 });
             SloplessDetectionModeIndex = slopModeIdx;
+
+            int updateModeIdx = SelectedUpdateModeIndex;
+            ReplaceStringOptions(UpdateModeOptions, new[]
+            {
+                GetUpdateLoc("Update_Mode_Auto", "Автоматически (фон и при выходе)", "Automatic (background & on exit)"),
+                GetUpdateLoc("Update_Mode_Notify", "Уведомлять и спрашивать", "Notify and ask"),
+                GetUpdateLoc("Update_Mode_Manual", "Только вручную", "Manual only")
+            });
+            SelectedUpdateModeIndex = updateModeIdx;
         }
         finally
         {
@@ -2749,15 +2762,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
     private void ShowNotification(string message)
     {
-        NotificationMessage = message;
-        HasNotification = true;
-    }
-
-    [RelayCommand]
-    public void DismissNotification()
-    {
-        HasNotification = false;
-        NotificationMessage = null;
+        if (string.IsNullOrWhiteSpace(message)) return;
+        App.GetService<PlayerBarViewModel>().ShowToast(message);
     }
 
     public void RefreshThemeOptions()

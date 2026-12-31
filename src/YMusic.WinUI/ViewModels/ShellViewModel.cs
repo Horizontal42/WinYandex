@@ -6,7 +6,9 @@ using YMusic.WinUI.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.Input;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using YMusic.WinUI.Views.Dialogs;
 
 namespace YMusic.WinUI.ViewModels;
 
@@ -17,7 +19,9 @@ public sealed partial class ShellViewModel : BaseViewModel
     private readonly IUpdateService _updateService;
     private readonly INavigationService _navigationService;
     private readonly ISettingsService _settingsService;
-    private UpdateInfo? _detectedUpdate;
+    private CancellationTokenSource? _updateLoopCts;
+    private string? _lastPromptedVersion;
+    private UpdateInfo? _pendingModalUpdate;
 
     [ObservableProperty]
     private PlayerBarViewModel _playerBar;
@@ -27,15 +31,6 @@ public sealed partial class ShellViewModel : BaseViewModel
 
     [ObservableProperty]
     private bool _isAuthenticated;
-
-    [ObservableProperty]
-    private bool _isUpdateBannerOpen;
-
-    [ObservableProperty]
-    private string _updateBannerMessage = string.Empty;
-
-    [ObservableProperty]
-    private string _updateBannerVersion = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ThemePreviewVisibility))]
@@ -102,9 +97,6 @@ public sealed partial class ShellViewModel : BaseViewModel
 
     private bool IsRussian => Loc?.CurrentLanguage != "en";
 
-    public string UpdateBannerTitle => IsRussian ? "Доступно обновление" : "Update Available";
-    public string UpdateBannerButtonText => IsRussian ? "Обновить" : "Update";
-
     public string AccountNavItemTitle => IsAuthenticated
         ? (IsRussian ? "Профиль" : "Profile")
         : (IsRussian ? "Войти в аккаунт" : "Sign In");
@@ -138,8 +130,6 @@ public sealed partial class ShellViewModel : BaseViewModel
         OnPropertyChanged(nameof(NavLikesText));
         OnPropertyChanged(nameof(NavPlaylistsText));
         OnPropertyChanged(nameof(SearchPlaceholderText));
-        OnPropertyChanged(nameof(UpdateBannerTitle));
-        OnPropertyChanged(nameof(UpdateBannerButtonText));
     }
 
     public ShellViewModel(
@@ -186,30 +176,146 @@ public sealed partial class ShellViewModel : BaseViewModel
         };
     }
 
-    [RelayCommand]
-    public void OpenUpdates()
+    public void StopBackgroundUpdateLoop()
     {
-        IsUpdateBannerOpen = false;
-        var profileVm = App.GetService<ProfileViewModel>();
-        if (profileVm != null)
+        try
         {
-            profileVm.ShouldScrollToUpdates = true;
-            if (_detectedUpdate != null && _detectedUpdate.IsUpdateAvailable)
+            _updateLoopCts?.Cancel();
+            _updateLoopCts?.Dispose();
+            _updateLoopCts = null;
+        }
+        catch { }
+    }
+
+    private async Task RunBackgroundUpdateCheckAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (string.Equals(_settingsService.AutoUpdateMode, "manual", StringComparison.OrdinalIgnoreCase))
             {
-                profileVm.SetAvailableUpdate(_detectedUpdate);
+                return;
+            }
+
+            var update = await _updateService.CheckForUpdatesAsync(ct).ConfigureAwait(false);
+            if (!update.IsUpdateAvailable)
+            {
+                return;
+            }
+
+            if (string.Equals(update.LatestVersion, _settingsService.SkippedUpdateVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (string.Equals(_lastPromptedVersion, update.LatestVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            RunOnUi(() =>
+            {
+                try { App.GetService<ProfileViewModel>()?.SetAvailableUpdate(update); } catch { }
+            });
+
+            if (string.Equals(_settingsService.AutoUpdateMode, "auto", StringComparison.OrdinalIgnoreCase) &&
+                update.IsVelopackUpdate &&
+                !update.IsReadyToInstall)
+            {
+                try
+                {
+                    await _updateService.DownloadUpdateAsync(update, progress: null, ct).ConfigureAwait(false);
+                    RunOnUi(() =>
+                    {
+                        try { App.GetService<ProfileViewModel>()?.SetAvailableUpdate(update); } catch { }
+                    });
+                }
+                catch (Exception dlEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ShellViewModel] Background update download failed: {dlEx.Message}");
+                }
+            }
+
+            if (ct.IsCancellationRequested) return;
+
+            bool shown = await TryShowModalOnUiAsync(update).ConfigureAwait(false);
+            if (shown)
+            {
+                _lastPromptedVersion = update.LatestVersion;
+                _pendingModalUpdate = null;
             }
             else
             {
-                _ = profileVm.CheckForUpdatesAsync();
+                _pendingModalUpdate = update;
             }
         }
-        _navigationService.NavigateToTag("Account:Updates");
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown cancellation
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ShellViewModel Update check error] {ex.Message}");
+        }
     }
 
-    [RelayCommand]
-    public void DismissUpdateBanner()
+    private static Task<bool> TryShowModalOnUiAsync(UpdateInfo update)
     {
-        IsUpdateBannerOpen = false;
+        var dq = App.MainDispatcherQueue;
+        if (dq == null)
+        {
+            return Task.FromResult(false);
+        }
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool enqueued = dq.TryEnqueue(async () =>
+        {
+            try
+            {
+                bool result = await UpdateDialogHelper.ShowUpdateDialogAsync(update);
+                tcs.TrySetResult(result);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ShellViewModel] Modal display error: {ex.Message}");
+                tcs.TrySetResult(false);
+            }
+        });
+
+        if (!enqueued)
+        {
+            tcs.TrySetResult(false);
+        }
+
+        return tcs.Task;
+    }
+
+    public void TryShowPendingUpdateModal()
+    {
+        var pending = _pendingModalUpdate;
+        if (pending == null)
+        {
+            return;
+        }
+
+        if (string.Equals(pending.LatestVersion, _settingsService.SkippedUpdateVersion, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_lastPromptedVersion, pending.LatestVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            _pendingModalUpdate = null;
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            bool shown = await TryShowModalOnUiAsync(pending).ConfigureAwait(false);
+            if (shown)
+            {
+                _lastPromptedVersion = pending.LatestVersion;
+                if (ReferenceEquals(_pendingModalUpdate, pending))
+                {
+                    _pendingModalUpdate = null;
+                }
+            }
+        });
     }
 
     public async Task InitializeAsync()
@@ -261,29 +367,30 @@ public sealed partial class ShellViewModel : BaseViewModel
             RunOnUi(() => IsAuthenticated = false);
         }
 
-        // Check for updates in background (non-blocking)
+        // Check for updates in background (initial check + every 4 hours)
+        StopBackgroundUpdateLoop();
+        var cts = new CancellationTokenSource();
+        _updateLoopCts = cts;
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(2500);
-                var update = await _updateService.CheckForUpdatesAsync();
-                if (update.IsUpdateAvailable)
+                await Task.Delay(2500, cts.Token).ConfigureAwait(false);
+                await RunBackgroundUpdateCheckAsync(cts.Token).ConfigureAwait(false);
+
+                using var timer = new PeriodicTimer(TimeSpan.FromHours(4));
+                while (await timer.WaitForNextTickAsync(cts.Token).ConfigureAwait(false))
                 {
-                    _detectedUpdate = update;
-                    RunOnUi(() =>
-                    {
-                        UpdateBannerVersion = $"v{update.LatestVersion}";
-                        UpdateBannerMessage = IsRussian
-                            ? $"Доступна новая версия WinYandex {UpdateBannerVersion}!"
-                            : $"New version WinYandex {UpdateBannerVersion} is available!";
-                        IsUpdateBannerOpen = true;
-                    });
+                    await RunBackgroundUpdateCheckAsync(cts.Token).ConfigureAwait(false);
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal shutdown
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[ShellViewModel Update check error] {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"[ShellViewModel Update loop error] {ex.Message}");
             }
         });
     }

@@ -185,4 +185,10 @@ public sealed class AppSettings
 
     [JsonPropertyName("showChartOnHome")]
     public bool ShowChartOnHome { get; set; } = true;
+
+    [JsonPropertyName("autoUpdateMode")]
+    public string AutoUpdateMode { get; set; } = "auto"; // "auto", "notify", "manual"
+
+    [JsonPropertyName("skippedUpdateVersion")]
+    public string SkippedUpdateVersion { get; set; } = string.Empty;
 }

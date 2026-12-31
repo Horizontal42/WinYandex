@@ -853,6 +853,36 @@ public sealed class SettingsService : ISettingsService
         }
     }
 
+    public string AutoUpdateMode
+    {
+        get => _settings.AutoUpdateMode;
+        set
+        {
+            string normalized = value is "auto" or "notify" or "manual" ? value : "auto";
+            if (_settings.AutoUpdateMode != normalized)
+            {
+                _settings.AutoUpdateMode = normalized;
+                Save();
+                NotifyChanged(nameof(AutoUpdateMode));
+            }
+        }
+    }
+
+    public string SkippedUpdateVersion
+    {
+        get => _settings.SkippedUpdateVersion;
+        set
+        {
+            string normalized = value ?? string.Empty;
+            if (_settings.SkippedUpdateVersion != normalized)
+            {
+                _settings.SkippedUpdateVersion = normalized;
+                Save();
+                NotifyChanged(nameof(SkippedUpdateVersion));
+            }
+        }
+    }
+
     private void Load()
     {
         lock (_lock)

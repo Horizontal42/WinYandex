@@ -50,21 +50,41 @@ jobs:
       run: dotnet build src/YMusic.WinUI/YMusic.WinUI.csproj -c Release -r win-x64 --no-restore
 
     # --- RELEASE PIPELINE (Runs only for tags v* or manual workflow_dispatch) ---
-    - name: Install Inno Setup
-      if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-      run: choco install innosetup -y --no-progress
-
-    - name: Publish Release (win-x64)
-      if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-      run: dotnet publish src/YMusic.WinUI/YMusic.WinUI.csproj -c Release /p:PublishProfile=win-x64
-
-    - name: Package Release (Portable ZIP & Inno Setup Installer)
+    - name: Set Release Version
+      id: meta
       if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
       shell: pwsh
       run: |
+        $rawTag = if ($env:GITHUB_REF -like "refs/tags/*") {
+            $env:GITHUB_REF.Substring(10)
+        } else {
+            ([xml](Get-Content src/YMusic.WinUI/YMusic.WinUI.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+        }
+        $version = $rawTag.TrimStart('v', 'V')
+        "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        Write-Host "Resolved release version: $version"
+
+    - name: Install Velopack CLI (vpk)
+      if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+      run: dotnet tool install -g vpk --version 1.2.161
+
+    - name: Publish Release (win-x64)
+      if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+      run: dotnet publish src/YMusic.WinUI/YMusic.WinUI.csproj -c Release /p:PublishProfile=win-x64 /p:Version=${{ steps.meta.outputs.version }}
+
+    - name: Package Release (Velopack Installer, Delta & Portable ZIP)
+      if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+      shell: pwsh
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
         $dist = "dist"
+        $releasesDir = "Releases"
+        $version = "${{ steps.meta.outputs.version }}"
         New-Item -ItemType Directory -Force -Path $dist | Out-Null
-        
+        New-Item -ItemType Directory -Force -Path $releasesDir | Out-Null
+
         $publishDir = "src/YMusic.WinUI/bin/Release/net8.0-windows10.0.26100.0/win-x64/publish"
         $binDir = "src/YMusic.WinUI/bin/Release/net8.0-windows10.0.26100.0/win-x64"
         if (Test-Path "$binDir/WinYandex.pri") {
@@ -74,28 +94,9 @@ jobs:
             Copy-Item "$binDir/YMusic.WinUI.pri" "$publishDir/resources.pri" -Force
             Copy-Item "$binDir/YMusic.WinUI.pri" "$publishDir/YMusic.WinUI.pri" -Force
         }
-        
-        # 1. Ultra-fast portable ZIP using preinstalled 7z (fallback to Compress-Archive)
-        if (Get-Command 7z -ErrorAction SilentlyContinue) {
-            7z a -tzip -mx=5 "$dist/WinYandex-win-x64-portable.zip" "$publishDir/*"
-        } else {
-            Compress-Archive -Path "$publishDir/*" -DestinationPath "$dist/WinYandex-win-x64-portable.zip" -CompressionLevel Optimal
-        }
-        
-        # 2. Inno Setup Installer EXE
-        $rawTag = if ($env:GITHUB_REF -like "refs/tags/*") {
-            $env:GITHUB_REF.Substring(10)
-        } else {
-            ([xml](Get-Content src/YMusic.WinUI/YMusic.WinUI.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-        }
-        $version = $rawTag.TrimStart('v', 'V')
-        $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-        if (-not (Test-Path $iscc)) {
-            $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source
-        }
-        & $iscc "/DMyAppVersion=$version" installer\installer.iss
 
-        # 3. Extract release notes for this version from CHANGELOG.md
+        # 1. Extract release notes before packing
+        $notes = "WinYandex v$version release"
         $changelogFile = "CHANGELOG.md"
         if (Test-Path $changelogFile) {
             $changelog = Get-Content -Raw -Encoding UTF8 $changelogFile
@@ -103,14 +104,46 @@ jobs:
             $pattern = "(?ms)^##\s*\[?" + $escaped + "\]?[^\r\n]*\r?\n(.*?)(?=\r?\n---\s*(\r?\n|\Z)|\r?\n##\s*\[|\Z)"
             if ($changelog -match $pattern) {
                 $notes = $matches[1].Trim()
-            } else {
-                $notes = "WinYandex v$version release"
             }
-            [System.IO.File]::WriteAllText("$dist/release_notes.md", $notes, [System.Text.Encoding]::UTF8)
-            Write-Host "Successfully generated dist/release_notes.md from CHANGELOG.md"
+        }
+        [System.IO.File]::WriteAllText("$dist/release_notes.md", $notes, [System.Text.Encoding]::UTF8)
+        Write-Host "Successfully generated dist/release_notes.md"
+
+        # 2. Download previous Velopack release for delta generation (safe for initial migration release)
+        try {
+            vpk download github --repoUrl "https://github.com/pixiemays/WinYandex" --token "$env:GITHUB_TOKEN" --outputDir $releasesDir
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "No previous Velopack release found (exit $LASTEXITCODE); cleaning Releases dir."
+                Get-ChildItem $releasesDir -Force | Remove-Item -Force -Recurse -ErrorAction SilentlyContinue
+            }
+        } catch {
+            Write-Host "No previous Velopack release found (expected for initial Velopack migration)."
+            Get-ChildItem $releasesDir -Force | Remove-Item -Force -Recurse -ErrorAction SilentlyContinue
+        }
+        $LASTEXITCODE = 0
+
+        # 3. Pack Velopack release (Setup.exe, Portable.zip, full & delta .nupkg, releases.win.json)
+        vpk pack --packId WinYandex --packVersion $version --runtime win-x64 --packDir $publishDir --mainExe WinYandex.exe --packTitle "WinYandex" --packAuthors "WinYandex" --icon "src/YMusic.WinUI/Assets/AppIcon.ico" --releaseNotes "$dist/release_notes.md" --outputDir $releasesDir
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        # 4. Copy artifacts into dist/
+        $copyNames = @(
+            "WinYandex-win-Setup.exe",
+            "WinYandex-win-Portable.zip",
+            "releases.win.json",
+            "assets.win.json",
+            "RELEASES",
+            "WinYandex-$version-full.nupkg",
+            "WinYandex-$version-delta.nupkg"
+        )
+        foreach ($name in $copyNames) {
+            $srcFile = Join-Path $releasesDir $name
+            if (Test-Path $srcFile) {
+                Copy-Item $srcFile (Join-Path $dist $name) -Force
+            }
         }
 
-        # 4. Generate SHA-256 checksums for release verification
+        # 5. Generate SHA-256 checksums for legacy Inno Setup v1.1.2 upgrade verification
         Get-FileHash -Algorithm SHA256 (Get-ChildItem -Path "$dist/*.exe", "$dist/*.zip") | ForEach-Object {
             "$($_.Hash.ToLower())  $($_.Path | Split-Path -Leaf)"
         } | Set-Content -Path "$dist/SHA256SUMS.txt" -Encoding UTF8
@@ -124,6 +157,10 @@ jobs:
         path: |
           dist/*.exe
           dist/*.zip
+          dist/*.nupkg
+          dist/releases.win.json
+          dist/assets.win.json
+          dist/RELEASES
           dist/SHA256SUMS.txt
           dist/release_notes.md
 
@@ -136,6 +173,10 @@ jobs:
         files: |
           dist/*.exe
           dist/*.zip
+          dist/*.nupkg
+          dist/releases.win.json
+          dist/assets.win.json
+          dist/RELEASES
           dist/SHA256SUMS.txt
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -20,6 +20,11 @@ public sealed class UpdateInfo
     public string? ExpectedSha256 { get; set; }
     public string? ChecksumAssetUrl { get; set; }
 
+    public bool IsVelopackUpdate { get; set; }
+    public bool IsDeltaUpdate { get; set; }
+    public bool IsReadyToInstall { get; set; }
+    public long DownloadSizeBytes { get; set; }
+
     public string GetReleaseNotes(bool isRussian)
     {
         if (isRussian && !string.IsNullOrWhiteSpace(ReleaseNotesRu))

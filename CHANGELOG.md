@@ -3,6 +3,18 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.3] — 2027-01-01
+
+### Auto-Updates (Velopack)
+* **Instant Delta Auto-Updates**: migrated installer and updater to Velopack (`1.2.161`) with automatic binary delta patches (~0.3 MB instead of downloading a full installer), seamless one-time silent cleanup of legacy Inno Setup installations (preserving all settings, tokens, cache, and shortcuts), and GitHub CDN fallback when API rate limits apply.
+* **Update Modes & Modal Dialog**: replaced the top update banner with a theme-matched Fluent 2 update modal featuring Markdown release notes, inline download progress, **Update & Restart**, **On Exit** silent install, **Skip this version**, and configurable update modes in **Settings → About** (`Automatic`, `Notify and ask`, `Manual only`).
+
+### Interface & Performance
+* **Floating Settings Notifications**: removed the static top `InfoBar` in `ProfilePage` (no more vertical layout shifts when toggling options), routed action confirmations and errors to the floating bottom-center Toast, and silenced redundant toggle spam.
+* **Theme-Aware Plus Badge**: redesigned the Yandex Plus badge on the Profile card to follow the active Light / Dark / OLED / Custom theme instead of hardcoded yellow/black colors.
+* **~25% Smaller Distribution**: switched from the monolithic `Microsoft.WindowsAppSDK` metapackage to modular SDK packages (dropping ~48 MB of unused AI/ML/Search/Widgets runtimes), limited satellite resources to `ru;en`, disabled Release PDB output, cached the primary `UpdateManager`, and loaded only the active language changelog (~60 MB smaller install footprint, ~24 MB smaller setup executable).
+
+---
 ## [1.1.2] — 2027-01-01
 
 ### Enhancements & Performance

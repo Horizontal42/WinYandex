@@ -78,6 +78,9 @@ public partial class App : Application
             System.Threading.Tasks.Task.WhenAny(cleanupTask, System.Threading.Tasks.Task.Delay(500)).GetAwaiter().GetResult();
         }
         catch { }
+
+        try { Services?.GetService<ShellViewModel>()?.StopBackgroundUpdateLoop(); } catch { }
+        try { Services?.GetService<IUpdateService>()?.SchedulePendingUpdateOnExit(); } catch { }
     }
 
     public App()
@@ -227,6 +230,14 @@ public partial class App : Application
                 _ = System.Threading.Tasks.Task.Run(() =>
                 {
                     try { UpdateService.CleanOldUpdates(); } catch { }
+                    try
+                    {
+                        if (GetService<IUpdateService>()?.IsVelopackInstalled == true)
+                        {
+                            Program.TryRunLegacyInnoCleanupInBackground();
+                        }
+                    }
+                    catch { }
                 });
                 LogStartup("Background services initialized.");
             });

@@ -924,11 +924,6 @@ public sealed partial class ShellWindow : Window
         }
     }
 
-    private void UpdateInfoBar_CloseButtonClick(InfoBar sender, object args)
-    {
-        ViewModel.DismissUpdateBannerCommand.Execute(null);
-    }
-
     public void ResetTitleBar()
     {
         NowPlayingDrawer.ClearDragPassthroughRegions();
@@ -1083,6 +1078,8 @@ public sealed partial class ShellWindow : Window
                     };
                     CustomBackgroundLayer.Visibility = Visibility.Visible;
                 }
+
+                ViewModel.TryShowPendingUpdateModal();
             }
             catch (Exception ex)
             {

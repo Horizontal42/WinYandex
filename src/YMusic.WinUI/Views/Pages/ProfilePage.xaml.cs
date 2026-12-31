@@ -181,11 +181,6 @@ public sealed partial class ProfilePage : Page
         return !string.IsNullOrWhiteSpace(email) ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     }
 
-    private void NotificationInfoBar_CloseButtonClick(InfoBar sender, object args)
-    {
-        ViewModel.DismissNotification();
-    }
-
     private void AccentPreset_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         if (sender is Button b)

@@ -71,6 +71,9 @@ public interface ISettingsService
     bool ShowEditorialPlaylistsOnHome { get; set; }
     bool ShowChartOnHome { get; set; }
 
+    string AutoUpdateMode { get; set; }
+    string SkippedUpdateVersion { get; set; }
+
     event EventHandler<string>? SettingChanged;
 
     void Save();
