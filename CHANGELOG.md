@@ -3,6 +3,16 @@
 All notable changes to the WinYandex project are documented in this file.
 
 ---
+## [1.1.2] — 2027-01-01
+
+### Enhancements & Performance
+* **SMTC Timeline & Seeking**: `AudioPlayerService` now reports playback position and duration to Windows `SystemMediaTransportControls` (~1 Hz updates plus immediate sync on play, pause, seek, and track changes) and handles `PlaybackPositionChangeRequested` so seeking works from Windows media flyouts and GSMTC clients ([#6](https://github.com/pixiemays/WinYandex/pull/6)).
+* **Full Album Release Date & Unified Track Details**: added `Album.DisplayReleaseDateOrYear` for album headers in Explore and Playlists, unified the Track Details dialog into `TrackMenuHelper.ShowTrackDetailsDialogAsync` (adding release date and removing duplicate code from `PlayerBarViewModel`), auto-selected text when focusing the sidebar search box, sanitized downloaded track filenames (trailing dots/spaces, 120-char cap, Windows reserved device names), and reset recycled more-button state ([#7](https://github.com/pixiemays/WinYandex/pull/7)).
+* **Parallel Track Loading & Artist Collection Fix**: `YandexMusicService.GetTracksAsync` now fetches batches of 100 tracks in parallel (up to 4 concurrent) with preserved order and per-batch error isolation, `EnsureLiked*` calls run in parallel without blocking artist/album/playlist pages, `_likedTracksLoaded` is marked on empty accounts, artist "In Your Collection" matches strictly by `artistId`, and `IsSingleOrEp` uses word-boundary `\bep\b` matching ([#8](https://github.com/pixiemays/WinYandex/pull/8)).
+
+Thanks to [@Horizontal42](https://github.com/Horizontal42) for all contributions in this release!
+
+---
 ## [1.1.1] — 2026-12-31
 
 ### Fixes & Stability
