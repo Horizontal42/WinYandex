@@ -66,6 +66,21 @@ public sealed class SettingsService : ISettingsService
         }
     }
 
+    public double LoudnessTargetLufs
+    {
+        get => _settings.LoudnessTargetLufs;
+        set
+        {
+            double clamped = double.IsFinite(value) ? Math.Clamp(Math.Round(value, 1), -24.0, -6.0) : -14.0;
+            if (Math.Abs(_settings.LoudnessTargetLufs - clamped) > 0.05)
+            {
+                _settings.LoudnessTargetLufs = clamped;
+                Save();
+                NotifyChanged(nameof(LoudnessTargetLufs));
+            }
+        }
+    }
+
     public string PreferredAudioOutputDeviceId
     {
         get => _settings.PreferredAudioOutputDeviceId;

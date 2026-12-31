@@ -13,6 +13,9 @@ public sealed class AppSettings
     [JsonPropertyName("normalizeVolume")]
     public bool NormalizeVolume { get; set; } = true;
 
+    [JsonPropertyName("loudnessTargetLufs")]
+    public double LoudnessTargetLufs { get; set; } = -14.0;
+
     [JsonPropertyName("preferredAudioOutputDeviceId")]
     public string PreferredAudioOutputDeviceId { get; set; } = string.Empty;
 

@@ -8,6 +8,7 @@ public interface ISettingsService
 {
     AudioQualityPreference PreferredQuality { get; set; }
     bool NormalizeVolume { get; set; }
+    double LoudnessTargetLufs { get; set; }
     string PreferredAudioOutputDeviceId { get; set; }
     double PlaybackRate { get; set; }
     double LyricsFontScale { get; set; }
