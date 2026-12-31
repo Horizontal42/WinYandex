@@ -404,12 +404,17 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ExploreViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedPlaylistsTask = SafeAsync(_musicService.EnsureLikedPlaylistsLoadedAsync());
+            var playlistTask = _musicService.GetPlaylistWithTracksAsync(playlist.Uid, playlist.Kind);
+            await Task.WhenAll(likedTracksTask, likedPlaylistsTask, playlistTask).ConfigureAwait(false);
             if (detailGen != _detailLoadGeneration) return;
-            await _musicService.EnsureLikedPlaylistsLoadedAsync().ConfigureAwait(false);
-            if (detailGen != _detailLoadGeneration) return;
-            var fullPlaylist = await _musicService.GetPlaylistWithTracksAsync(playlist.Uid, playlist.Kind).ConfigureAwait(false);
-            if (detailGen != _detailLoadGeneration) return;
+            var fullPlaylist = await playlistTask;
             if (fullPlaylist != null)
             {
                 fullPlaylist.IsPinned = _pinnedItemsService.IsPlaylistPinned(fullPlaylist.Uid, fullPlaylist.Kind);
@@ -504,9 +509,16 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
         try
         {
-            await _musicService.EnsureLikedTracksLoadedAsync().ConfigureAwait(false);
-            await _musicService.EnsureLikedAlbumsLoadedAsync().ConfigureAwait(false);
-            var fullAlbum = await _musicService.GetAlbumWithTracksAsync(album.Id).ConfigureAwait(false);
+            static async Task SafeAsync(Task task)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ExploreViewModel] EnsureLiked warning: {ex.Message}"); }
+            }
+            var likedTracksTask = SafeAsync(_musicService.EnsureLikedTracksLoadedAsync());
+            var likedAlbumsTask = SafeAsync(_musicService.EnsureLikedAlbumsLoadedAsync());
+            var albumTask = _musicService.GetAlbumWithTracksAsync(album.Id);
+            await Task.WhenAll(likedTracksTask, likedAlbumsTask, albumTask).ConfigureAwait(false);
+            var fullAlbum = await albumTask;
             if (fullAlbum != null)
             {
                 fullAlbum.IsPinned = _pinnedItemsService.IsAlbumPinned(fullAlbum.Id);
