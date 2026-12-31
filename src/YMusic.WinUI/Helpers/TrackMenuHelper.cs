@@ -103,8 +103,13 @@ public static class TrackMenuHelper
                 {
                     var row = (FrameworkElement?)btn.GetValue(RowOwnerProperty);
                     bool keepVisible = row != null && ((bool)row.GetValue(IsPointerOverRowProperty) || (bool)row.GetValue(IsFocusInRowProperty));
-                    if (!keepVisible) btn.Opacity = 0.0;
+                    btn.Opacity = keepVisible ? 1.0 : 0.0;
                 }
+            }
+            else
+            {
+                btn.Opacity = 0.0;
+                btn.ClearValue(RowOwnerProperty);
             }
         }
     }
@@ -590,62 +595,7 @@ public static class TrackMenuHelper
             Text = GetLoc("TrackMenu_Details", isEn ? "Track details" : "Информация о треке"),
             Icon = new FontIcon { Glyph = "\uE946" }
         };
-        detailsItem.Click += async (s, e) =>
-        {
-            if (App.MainWindow?.Content?.XamlRoot == null) return;
-
-            string albumInfo = track.Albums != null && track.Albums.Count > 0
-                ? $"{track.Albums[0].Title}{(track.Albums[0].Year.HasValue ? $" ({track.Albums[0].Year})" : "")}"
-                : "—";
-
-            var stack = new StackPanel { Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
-            void AddDetailRow(string label, string value)
-            {
-                var row = new Grid();
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-                var lbl = new TextBlock
-                {
-                    Text = label,
-                    FontSize = 13,
-                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
-                };
-                var val = new TextBlock
-                {
-                    Text = value,
-                    FontSize = 13,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    TextWrapping = TextWrapping.Wrap
-                };
-                Grid.SetColumn(lbl, 0);
-                Grid.SetColumn(val, 1);
-                row.Children.Add(lbl);
-                row.Children.Add(val);
-                stack.Children.Add(row);
-            }
-
-            AddDetailRow(GetLoc("TrackDetails_TrackTitle", isEn ? "Title:" : "Название:"), track.FullTitle);
-            AddDetailRow(GetLoc("TrackDetails_Artist", isEn ? "Artist:" : "Исполнитель:"), track.ArtistNames);
-            AddDetailRow(GetLoc("TrackDetails_Album", isEn ? "Album:" : "Альбом:"), albumInfo);
-            AddDetailRow(GetLoc("TrackDetails_Duration", isEn ? "Duration:" : "Длительность:"), track.FormattedDuration);
-            AddDetailRow(GetLoc("TrackDetails_TrackId", isEn ? "Track ID:" : "ID трека:"), track.Id);
-
-            var dialog = new ContentDialog
-            {
-                XamlRoot = App.MainWindow.Content.XamlRoot,
-                Title = GetLoc("TrackDetails_Title", isEn ? "Track Details" : "Информация о треке"),
-                Content = stack,
-                CloseButtonText = GetLoc("TrackDetails_Close", isEn ? "Close" : "Закрыть"),
-                DefaultButton = ContentDialogButton.Close
-            };
-
-            try
-            {
-                await dialog.ShowAsync();
-            }
-            catch { }
-        };
+        detailsItem.Click += async (s, e) => await ShowTrackDetailsDialogAsync(track);
         flyout.Items.Add(detailsItem);
 
         flyout.Items.Add(new MenuFlyoutSeparator());
@@ -818,6 +768,79 @@ public static class TrackMenuHelper
         }
 
         return flyout;
+    }
+
+    public static async Task ShowTrackDetailsDialogAsync(Track track, string? audioQualityInfo = null)
+    {
+        var xamlRoot = App.MainWindow?.Content?.XamlRoot;
+        if (xamlRoot == null) return;
+
+        var loc = App.Loc;
+        bool isEn = loc?.CurrentLanguage == "en";
+
+        string GetLoc(string key, string fallback) =>
+            loc != null && loc.GetString(key) is string v && v != key ? v : fallback;
+
+        string albumInfo = track.Albums != null && track.Albums.Count > 0
+            ? $"{track.Albums[0].Title}{(track.Albums[0].Year.HasValue ? $" ({track.Albums[0].Year})" : "")}"
+            : "—";
+
+        var stack = new StackPanel { Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
+        void AddDetailRow(string label, string value)
+        {
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = label,
+                FontSize = 13,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            };
+            var val = new TextBlock
+            {
+                Text = value,
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap
+            };
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(val, 1);
+            row.Children.Add(lbl);
+            row.Children.Add(val);
+            stack.Children.Add(row);
+        }
+
+        AddDetailRow(GetLoc("TrackDetails_TrackTitle", isEn ? "Title:" : "Название:"), track.FullTitle);
+        AddDetailRow(GetLoc("TrackDetails_Artist", isEn ? "Artist:" : "Исполнитель:"), track.ArtistNames);
+        AddDetailRow(GetLoc("TrackDetails_Album", isEn ? "Album:" : "Альбом:"), albumInfo);
+        var primaryAlbum = track.Albums?.FirstOrDefault();
+        if (primaryAlbum != null && !string.IsNullOrWhiteSpace(primaryAlbum.DisplayReleaseDateOrYear))
+        {
+            AddDetailRow(GetLoc("TrackDetails_ReleaseDate", isEn ? "Release Date:" : "Дата выхода:"), primaryAlbum.DisplayReleaseDateOrYear);
+        }
+        AddDetailRow(GetLoc("TrackDetails_Duration", isEn ? "Duration:" : "Длительность:"), track.FormattedDuration);
+        if (!string.IsNullOrWhiteSpace(audioQualityInfo))
+        {
+            AddDetailRow(GetLoc("TrackDetails_Quality", isEn ? "Audio Stream:" : "Качество аудио:"), audioQualityInfo);
+        }
+        AddDetailRow(GetLoc("TrackDetails_TrackId", isEn ? "Track ID:" : "ID трека:"), track.Id);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            Title = GetLoc("TrackDetails_Title", isEn ? "Track Details" : "Информация о треке"),
+            Content = stack,
+            CloseButtonText = GetLoc("TrackDetails_Close", isEn ? "Close" : "Закрыть"),
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch { }
     }
 
     public static async Task<bool> ShowReplaceTrackDialogAsync(
@@ -1231,6 +1254,14 @@ public static class TrackMenuHelper
         return false;
     }
 
+    private static bool IsReservedDeviceName(string name)
+    {
+        var baseName = name.Split('.')[0].ToUpperInvariant();
+        return baseName is "CON" or "PRN" or "AUX" or "NUL"
+            or "COM1" or "COM2" or "COM3" or "COM4" or "COM5" or "COM6" or "COM7" or "COM8" or "COM9"
+            or "LPT1" or "LPT2" or "LPT3" or "LPT4" or "LPT5" or "LPT6" or "LPT7" or "LPT8" or "LPT9";
+    }
+
     internal static async Task<string?> DownloadTrackToFileAsync(IYandexMusicService musicService, Track track)
     {
         var (streamUrl, quality) = await musicService.GetTrackStreamInfoAsync(track.Id).ConfigureAwait(false);
@@ -1252,8 +1283,9 @@ public static class TrackMenuHelper
         }
 
         string rawBase = $"{track.ArtistNames} - {track.FullTitle}";
-        string cleanBase = string.Join("_", rawBase.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim();
-        if (string.IsNullOrWhiteSpace(cleanBase)) cleanBase = $"Track_{track.Id}";
+        string cleanBase = string.Join("_", rawBase.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim().TrimEnd('.', ' ');
+        if (cleanBase.Length > 120) cleanBase = cleanBase[..120].TrimEnd('.', ' ');
+        if (string.IsNullOrWhiteSpace(cleanBase) || IsReservedDeviceName(cleanBase)) cleanBase = $"Track_{track.Id}";
 
         string tempPath = Path.Combine(destDir, $".ym_dl_{Guid.NewGuid():N}.part");
         try

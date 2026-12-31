@@ -1743,67 +1743,12 @@ public sealed partial class PlayerBarViewModel : BaseViewModel
     {
         if (CurrentTrack == null) return;
         var track = CurrentTrack;
-        var isEn = Loc?.CurrentLanguage == "en";
-
-        if (App.MainWindow?.Content?.XamlRoot == null) return;
 
         string qualityInfo = CurrentQuality != null && !string.IsNullOrWhiteSpace(CurrentQuality.DisplayText)
             ? CurrentQuality.DisplayText
             : GetPreferenceDisplayName(SelectedQualityPreference);
 
-        string albumInfo = track.Albums != null && track.Albums.Count > 0
-            ? $"{track.Albums[0].Title}{(track.Albums[0].Year.HasValue ? $" ({track.Albums[0].Year})" : "")}"
-            : "—";
-
-        var stack = new StackPanel { Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
-
-        void AddDetailRow(string label, string value)
-        {
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var lbl = new TextBlock
-            {
-                Text = label,
-                FontSize = 13,
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
-            };
-            var val = new TextBlock
-            {
-                Text = value,
-                FontSize = 13,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                TextWrapping = TextWrapping.Wrap
-            };
-            Grid.SetColumn(lbl, 0);
-            Grid.SetColumn(val, 1);
-            row.Children.Add(lbl);
-            row.Children.Add(val);
-            stack.Children.Add(row);
-        }
-
-        AddDetailRow(GetLocString("TrackDetails_TrackTitle", isEn ? "Title:" : "Название:"), track.FullTitle);
-        AddDetailRow(GetLocString("TrackDetails_Artist", isEn ? "Artist:" : "Исполнитель:"), track.ArtistNames);
-        AddDetailRow(GetLocString("TrackDetails_Album", isEn ? "Album:" : "Альбом:"), albumInfo);
-        AddDetailRow(GetLocString("TrackDetails_Duration", isEn ? "Duration:" : "Длительность:"), track.FormattedDuration);
-        AddDetailRow(GetLocString("TrackDetails_Quality", isEn ? "Audio Stream:" : "Качество аудио:"), qualityInfo);
-        AddDetailRow(GetLocString("TrackDetails_TrackId", isEn ? "Track ID:" : "ID трека:"), track.Id);
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = App.MainWindow.Content.XamlRoot,
-            Title = GetLocString("TrackDetails_Title", isEn ? "Track Details" : "Информация о треке"),
-            Content = stack,
-            CloseButtonText = GetLocString("TrackDetails_Close", isEn ? "Close" : "Закрыть"),
-            DefaultButton = ContentDialogButton.Close
-        };
-
-        try
-        {
-            await dialog.ShowAsync();
-        }
-        catch { }
+        await YMusic.WinUI.Helpers.TrackMenuHelper.ShowTrackDetailsDialogAsync(track, qualityInfo);
     }
 
     private int _toastVersion;
