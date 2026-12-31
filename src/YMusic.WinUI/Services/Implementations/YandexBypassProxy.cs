@@ -40,6 +40,7 @@ public sealed class YandexBypassProxy : IWebProxy
     private volatile bool _isEnabled = true;
     private volatile bool _fallbackToProxy = false;
     private int _consecutiveDirectFailures = 0;
+    private long _lastProxyFailureTick;
 
     /// <summary>
     /// Gets or sets whether proxy bypass for Yandex domains is enabled.
@@ -143,6 +144,10 @@ public sealed class YandexBypassProxy : IWebProxy
 
         if (_fallbackToProxy)
         {
+            long now = Environment.TickCount64;
+            long prev = Interlocked.Read(ref _lastProxyFailureTick);
+            if (now - prev < 15_000) return;
+            Interlocked.Exchange(ref _lastProxyFailureTick, now);
             System.Diagnostics.Debug.WriteLine("[YandexBypassProxy] Proxy failed with region restriction; switching back to direct bypass.");
             _fallbackToProxy = false;
             Interlocked.Exchange(ref _consecutiveDirectFailures, 0);

@@ -38,7 +38,16 @@ public static class Program
             .Run();
 
         string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic", "startup.log");
-        void Log(string msg) { try { File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] [PID:{Process.GetCurrentProcess().Id}] {msg}\n"); } catch { } }
+        void Log(string msg)
+        {
+            try
+            {
+                var logDir = Path.GetDirectoryName(logPath);
+                if (!string.IsNullOrEmpty(logDir)) Directory.CreateDirectory(logDir);
+                File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] [PID:{Process.GetCurrentProcess().Id}] {msg}\n");
+            }
+            catch { }
+        }
 
         Log("Main entered.");
 
@@ -201,7 +210,7 @@ public static class Program
                 {
                     try
                     {
-                        if (!proc.Responding)
+                        if (!proc.Responding && (DateTime.Now - proc.StartTime) > TimeSpan.FromSeconds(30))
                         {
                             Debug.WriteLine($"[Program] Killing hung zombie process {proc.Id}...");
                             proc.Kill();
@@ -258,30 +267,8 @@ public static class Program
                 return true;
             }
 
-            Debug.WriteLine("[Program] RedirectActivation timed out after 2500ms. Main instance is unresponsive.");
-            // Main instance did not respond to activation, kill hung processes and continue as main instance
-            foreach (var proc in existingProcesses)
-            {
-                try
-                {
-                    proc.Kill();
-                    proc.WaitForExit(1000);
-                }
-                catch { }
-            }
-
-            try
-            {
-                AppInstance.GetCurrent().UnregisterKey();
-                mainInstance = AppInstance.FindOrRegisterForKey(InstanceKey);
-                if (mainInstance.IsCurrent)
-                {
-                    mainInstance.Activated += OnAppActivated;
-                }
-            }
-            catch { }
-
-            return false;
+            Debug.WriteLine("[Program] RedirectActivation timed out after 2500ms. Exiting secondary instance without killing main.");
+            return true;
         }
         catch (Exception ex)
         {

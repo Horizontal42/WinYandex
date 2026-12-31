@@ -487,11 +487,6 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 CheckCrossfade(pos);
 
                 var dur = Duration;
-                long nowTicks = Environment.TickCount64;
-                if (nowTicks - Interlocked.Read(ref _lastSmtcTimelineTicks) >= 1000)
-                {
-                    UpdateSmtcTimeline(pos, dur);
-                }
                 if (dur > TimeSpan.Zero && (_currentTrack == null || _currentTrack.DurationMs <= 0))
                 {
                     var ct = _currentTrack;
@@ -511,6 +506,12 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 {
                     _lastPeriodicSaveTime = DateTime.UtcNow;
                     RequestSaveState();
+                }
+
+                long nowTicks = Environment.TickCount64;
+                if (nowTicks - Interlocked.Read(ref _lastSmtcTimelineTicks) >= 1000)
+                {
+                    UpdateSmtcTimeline(pos, dur);
                 }
             }
             finally
@@ -999,8 +1000,11 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         RequestSaveState();
     }
 
+    private readonly object _crossfadeLock = new();
+
     public void Play()
     {
+        if (_isDisposed) return;
         if (_currentInputNode != null && _audioGraph != null)
         {
             _currentInputNode.Start();
@@ -1025,6 +1029,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
     public void Pause()
     {
+        if (_isDisposed) return;
         CancelPendingPlayback();
         CancelActiveCrossfade();
         if (_currentInputNode != null && _audioGraph != null)
@@ -1229,7 +1234,14 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
     {
         try
         {
-            var lastTrack = _currentTrack ?? (_queue.Count > 0 ? _queue[^1] : null);
+            Track? lastTrack = _currentTrack;
+            if (lastTrack == null)
+            {
+                lock (_queueLock)
+                {
+                    if (_queue.Count > 0) lastTrack = _queue[^1];
+                }
+            }
             if (lastTrack == null) return false;
 
             // Determine target station: album station if available, otherwise track station
@@ -1384,6 +1396,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
     public void Seek(TimeSpan position)
     {
+        if (_isDisposed) return;
         CancelActiveCrossfade();
         var duration = Duration;
         double maxSec = duration.TotalSeconds > 0 ? duration.TotalSeconds : double.MaxValue;
@@ -1435,98 +1448,110 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
         CancelActiveCrossfade();
         int requestId = Interlocked.Increment(ref _playRequestId);
+        Interlocked.Exchange(ref _loadingRequestId, requestId);
         var loadToken = ResetLoadCts(createNew: true);
 
-        var (streamUrl, quality) = await ResolveTrackStreamAsync(track.Id, forceRefresh: true, cancellationToken: loadToken).ConfigureAwait(false);
-        if (requestId != _playRequestId || loadToken.IsCancellationRequested || string.IsNullOrWhiteSpace(streamUrl))
+        try
         {
-            return;
-        }
-
-        var (source, inputNode, effectiveQuality) = await OpenPlayableSourceAsync(
-            track.Id,
-            streamUrl,
-            quality,
-            requestId,
-            requireAudioGraph: false,
-            loadToken).ConfigureAwait(false);
-
-        if (requestId != _playRequestId || loadToken.IsCancellationRequested || source == null)
-        {
-            inputNode?.Dispose();
-            source?.Dispose();
-            return;
-        }
-
-        if (inputNode != null && _audioGraph != null && _deviceOutput != null)
-        {
-            var graphPosition = Position;
-            var graphPlaying = _isPlaying;
-            try
+            var (streamUrl, quality) = await ResolveTrackStreamAsync(track.Id, forceRefresh: true, cancellationToken: loadToken).ConfigureAwait(false);
+            if (requestId != _playRequestId || loadToken.IsCancellationRequested || string.IsNullOrWhiteSpace(streamUrl))
             {
-                _mediaPlayer.Pause();
-                _mediaPlayer.Source = null;
+                return;
             }
-            catch { }
 
+            var (source, inputNode, effectiveQuality) = await OpenPlayableSourceAsync(
+                track.Id,
+                streamUrl,
+                quality,
+                requestId,
+                requireAudioGraph: false,
+                loadToken).ConfigureAwait(false);
+
+            if (requestId != _playRequestId || loadToken.IsCancellationRequested || source == null)
+            {
+                inputNode?.Dispose();
+                source?.Dispose();
+                return;
+            }
+
+            var graph = _audioGraph;
+            var deviceOutput = _deviceOutput;
+            if (inputNode != null && graph != null && deviceOutput != null)
+            {
+                var graphPosition = Position;
+                var graphPlaying = _isPlaying;
+                try
+                {
+                    _mediaPlayer.Pause();
+                    _mediaPlayer.Source = null;
+                }
+                catch { }
+
+                if (_currentInputNode != null)
+                {
+                    _currentInputNode.Stop();
+                    _currentInputNode.RemoveOutgoingConnection(deviceOutput);
+                    _currentInputNode.MediaSourceCompleted -= OnInputNodeMediaCompleted;
+                    _currentInputNode.Dispose();
+                    _currentInputNode = null;
+                }
+                _currentMediaSource?.Dispose();
+                _currentMediaSource = source;
+
+                _currentInputNode = inputNode;
+                _currentInputNode.PlaybackSpeedFactor = PlaybackRate;
+                _currentInputNode.OutgoingGain = _currentTrackNormalizationGain;
+                _currentInputNode.AddOutgoingConnection(deviceOutput);
+                _currentInputNode.MediaSourceCompleted += OnInputNodeMediaCompleted;
+                try { _currentInputNode.Seek(graphPosition); } catch { }
+                _currentQuality = effectiveQuality;
+                CurrentQualityChanged?.Invoke(this, effectiveQuality);
+                if (graphPlaying)
+                {
+                    _currentInputNode.Start();
+                    graph.Start();
+                    _isPlaying = true;
+                    _smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
+                    IsPlayingChanged?.Invoke(this, true);
+                    _positionTimer.Start();
+                }
+                return;
+            }
+
+            var resumePosition = Position;
+            var resumePlayback = _isPlaying;
             if (_currentInputNode != null)
             {
-                _currentInputNode.Stop();
-                _currentInputNode.RemoveOutgoingConnection(_deviceOutput);
-                _currentInputNode.MediaSourceCompleted -= OnInputNodeMediaCompleted;
-                _currentInputNode.Dispose();
+                try
+                {
+                    _currentInputNode.Stop();
+                    if (_deviceOutput != null)
+                    {
+                        try { _currentInputNode.RemoveOutgoingConnection(_deviceOutput); } catch { }
+                    }
+                    _currentInputNode.MediaSourceCompleted -= OnInputNodeMediaCompleted;
+                    _currentInputNode.Dispose();
+                }
+                catch { }
                 _currentInputNode = null;
             }
             _currentMediaSource?.Dispose();
             _currentMediaSource = source;
 
-            _currentInputNode = inputNode;
-            _currentInputNode.PlaybackSpeedFactor = PlaybackRate;
-            _currentInputNode.OutgoingGain = _currentTrackNormalizationGain;
-            _currentInputNode.AddOutgoingConnection(_deviceOutput);
-            _currentInputNode.MediaSourceCompleted += OnInputNodeMediaCompleted;
-            try { _currentInputNode.Seek(graphPosition); } catch { }
+            _mediaPlayer.Source = source;
+            _mediaPlayer.Volume = MediaGain;
+            _mediaPlayer.PlaybackSession.PlaybackRate = PlaybackRate;
+            Seek(resumePosition);
             _currentQuality = effectiveQuality;
             CurrentQualityChanged?.Invoke(this, effectiveQuality);
-            if (graphPlaying)
+            if (resumePlayback)
             {
-                _currentInputNode.Start();
-                _audioGraph.Start();
-                _isPlaying = true;
-                _smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
-                IsPlayingChanged?.Invoke(this, true);
+                _mediaPlayer.Play();
             }
-            return;
         }
-
-        var resumePosition = Position;
-        var resumePlayback = _isPlaying;
-        if (_currentInputNode != null)
+        finally
         {
-            try
-            {
-                _currentInputNode.Stop();
-                if (_deviceOutput != null)
-                {
-                    try { _currentInputNode.RemoveOutgoingConnection(_deviceOutput); } catch { }
-                }
-                _currentInputNode.MediaSourceCompleted -= OnInputNodeMediaCompleted;
-                _currentInputNode.Dispose();
-            }
-            catch { }
-            _currentInputNode = null;
-        }
-        _currentMediaSource?.Dispose();
-        _currentMediaSource = source;
-
-        _mediaPlayer.Source = source;
-        _mediaPlayer.PlaybackSession.PlaybackRate = PlaybackRate;
-        Seek(resumePosition);
-        _currentQuality = effectiveQuality;
-        CurrentQualityChanged?.Invoke(this, effectiveQuality);
-        if (resumePlayback)
-        {
-            _mediaPlayer.Play();
+            Interlocked.CompareExchange(ref _loadingRequestId, 0, requestId);
         }
     }
 
@@ -1679,30 +1704,33 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
     private void FinishCrossfade()
     {
-        if (_fadingOutNode != null)
+        lock (_crossfadeLock)
         {
-            try
+            if (_fadingOutNode != null)
             {
-                _fadingOutNode.Stop();
-                if (_deviceOutput != null)
+                try
                 {
-                    _fadingOutNode.RemoveOutgoingConnection(_deviceOutput);
+                    _fadingOutNode.Stop();
+                    if (_deviceOutput != null)
+                    {
+                        _fadingOutNode.RemoveOutgoingConnection(_deviceOutput);
+                    }
+                    _fadingOutNode.Dispose();
                 }
-                _fadingOutNode.Dispose();
+                catch { }
+                _fadingOutNode = null;
             }
-            catch { }
-            _fadingOutNode = null;
-        }
-        _fadingOutMediaSource?.Dispose();
-        _fadingOutMediaSource = null;
+            _fadingOutMediaSource?.Dispose();
+            _fadingOutMediaSource = null;
 
-        if (_currentInputNode != null)
-        {
-            try
+            if (_currentInputNode != null)
             {
-                _currentInputNode.OutgoingGain = _currentTrackNormalizationGain;
+                try
+                {
+                    _currentInputNode.OutgoingGain = _currentTrackNormalizationGain;
+                }
+                catch { }
             }
-            catch { }
         }
     }
 
@@ -1812,8 +1840,6 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             }
 
             quality = effectiveQuality;
-            nextNode.OutgoingGain = 0.0;
-            nextNode.AddOutgoingConnection(_deviceOutput);
             double oldTrackGain = _currentTrackNormalizationGain;
             double nextTrackGain = CalculateNormalizationGain(nextTrack);
             if (ct.IsCancellationRequested || baseRequestId != _playRequestId)
@@ -1848,20 +1874,33 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 nextSource.Dispose();
                 return;
             }
-            _currentTrackNormalizationGain = nextTrackGain;
 
-            var oldNode = _currentInputNode;
-            if (oldNode != null)
+            MediaSourceAudioInputNode? oldNode;
+            lock (_crossfadeLock)
             {
-                oldNode.MediaSourceCompleted -= OnInputNodeMediaCompleted;
+                if (ct.IsCancellationRequested || baseRequestId != _playRequestId || _deviceOutput == null)
+                {
+                    nextNode.Dispose();
+                    nextSource.Dispose();
+                    return;
+                }
+                nextNode.OutgoingGain = 0.0;
+                nextNode.AddOutgoingConnection(_deviceOutput);
+                _currentTrackNormalizationGain = nextTrackGain;
+
+                oldNode = _currentInputNode;
+                if (oldNode != null)
+                {
+                    oldNode.MediaSourceCompleted -= OnInputNodeMediaCompleted;
+                }
+                _fadingOutNode = oldNode;
+                _fadingOutMediaSource = _currentMediaSource;
+                _currentInputNode = nextNode;
+                _currentMediaSource = nextSource;
+                nextNode.MediaSourceCompleted += OnInputNodeMediaCompleted;
+                nextNode.PlaybackSpeedFactor = PlaybackRate;
+                nextNode.Start();
             }
-            _fadingOutNode = oldNode;
-            _fadingOutMediaSource = _currentMediaSource;
-            _currentInputNode = nextNode;
-            _currentMediaSource = nextSource;
-            nextNode.MediaSourceCompleted += OnInputNodeMediaCompleted;
-            nextNode.PlaybackSpeedFactor = PlaybackRate;
-            nextNode.Start();
 
             var finishedTrack = _currentTrack;
             double finishedPlayedSeconds = oldNode != null
@@ -1914,13 +1953,17 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 var (gainOut, gainIn) = AudioGain.Crossfade(t);
                 nextTrackGain += (_currentTrackNormalizationGain - nextTrackGain) * 0.25;
 
-                if (_fadingOutNode != null)
+                lock (_crossfadeLock)
                 {
-                    _fadingOutNode.OutgoingGain = gainOut * oldTrackGain;
-                }
-                if (ReferenceEquals(_currentInputNode, nextNode))
-                {
-                    nextNode.OutgoingGain = gainIn * nextTrackGain;
+                    if (ct.IsCancellationRequested) break;
+                    if (_fadingOutNode != null)
+                    {
+                        _fadingOutNode.OutgoingGain = gainOut * oldTrackGain;
+                    }
+                    if (ReferenceEquals(_currentInputNode, nextNode))
+                    {
+                        nextNode.OutgoingGain = gainIn * nextTrackGain;
+                    }
                 }
                 if (t >= 1) break;
             }
@@ -2825,6 +2868,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
         SaveCurrentState();
         _isDisposed = true;
+        _smtc.PlaybackPositionChangeRequested -= OnSmtcPlaybackPositionChangeRequested;
         StopWatchingOutputDevices();
         Windows.Media.Devices.MediaDevice.DefaultAudioRenderDeviceChanged -= OnOutputChanged;
         if (_audioGraph != null) _audioGraph.UnrecoverableErrorOccurred -= OnGraphFailure;
@@ -2863,7 +2907,6 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         _fadingOutMediaSource?.Dispose();
         _deviceOutput?.Dispose();
         _audioGraph?.Dispose();
-        lock (_outputLock) _ = DisposeOutputLockAsync();
 
         _mediaPlayer.PlaybackSession.PlaybackStateChanged -= OnPlaybackStateChanged;
         _mediaPlayer.PlaybackSession.NaturalDurationChanged -= OnNaturalDurationChanged;

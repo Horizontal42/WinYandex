@@ -724,7 +724,7 @@ public sealed class AudioCacheService : IAudioCacheService
             }
             finally
             {
-                _downloadSemaphore.Release();
+                try { _downloadSemaphore.Release(); } catch (ObjectDisposedException) { }
             }
         }
         catch (OperationCanceledException)
@@ -916,7 +916,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
                 _metadata.Entries[cacheKey] = entry;
                 _cachedKeys.TryAdd(cacheKey, 0);
-                EnforceCacheLimitLocked();
+                EnforceCacheLimitLocked(cacheKey);
                 SaveIndexLocked();
             }
 
@@ -1168,7 +1168,7 @@ public sealed class AudioCacheService : IAudioCacheService
         }
     }
 
-    private bool EnforceCacheLimitLocked()
+    private bool EnforceCacheLimitLocked(string? protectedKey = null)
     {
         int limitMb = _settingsService.CacheSizeLimitMb;
         if (limitMb <= 0)
@@ -1189,6 +1189,7 @@ public sealed class AudioCacheService : IAudioCacheService
 
         // LRU: evict oldest accessed first
         var sortedEntries = _metadata.Entries
+            .Where(kvp => protectedKey == null || !string.Equals(kvp.Key, protectedKey, StringComparison.OrdinalIgnoreCase))
             .OrderBy(kvp => kvp.Value.LastAccessedUtc)
             .ToList();
 
