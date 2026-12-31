@@ -26,11 +26,13 @@ public sealed class SettingsService : ISettingsService, IDisposable
     public event EventHandler<string>? SettingChanged;
 
     public SettingsService(IYandexMusicService musicService)
+        : this(musicService, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YMusic"))
+    {
+    }
+
+    internal SettingsService(IYandexMusicService musicService, string dir)
     {
         _musicService = musicService;
-
-        string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string dir = Path.Combine(appData, "YMusic");
         Directory.CreateDirectory(dir);
         _filePath = Path.Combine(dir, "settings.json");
 
