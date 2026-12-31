@@ -106,17 +106,14 @@
                            FontSize="18"
                            FontWeight="SemiBold" />
 
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Presets, Mode=OneWay}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="4" ItemWidth="270" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
+                <ItemsRepeater ItemsSource="{x:Bind ViewModel.Presets, Mode=OneWay}">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout Orientation="Horizontal" MinItemWidth="270" MinColumnSpacing="12" MinRowSpacing="12" MaximumRowsOrColumns="4" ItemsStretch="Fill" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
                         <DataTemplate x:DataType="models:WavePreset">
                             <Button Click="PresetButton_Click"
                                     Height="74"
-                                    Margin="0,0,12,12"
                                     Padding="12,10"
                                     HorizontalAlignment="Stretch"
                                     HorizontalContentAlignment="Stretch"
@@ -139,8 +136,8 @@
                                 </Grid>
                             </Button>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
             </StackPanel>
 
             <!-- 3. UPCOMING TRACKS IN WAVE HEADER -->

@@ -98,6 +98,8 @@ public sealed partial class MarqueeTextControl : UserControl
                 }
             });
         }
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
         UpdateMarquee();
     }
 
@@ -108,7 +110,21 @@ public sealed partial class MarqueeTextControl : UserControl
             UnregisterPropertyChangedCallback(VisibilityProperty, _visibilityCallbackToken);
             _visibilityCallbackToken = 0;
         }
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
         StopMarqueeAnimation();
+    }
+
+    private void OnEffectiveViewportChanged(FrameworkElement sender, EffectiveViewportChangedEventArgs args)
+    {
+        if (_storyboard == null) return;
+        if (args.EffectiveViewport.IsEmpty || args.EffectiveViewport.Width <= 0 || args.EffectiveViewport.Height <= 0)
+        {
+            _storyboard.Pause();
+        }
+        else if (!_isPointerOver && Visibility == Visibility.Visible)
+        {
+            _storyboard.Resume();
+        }
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
@@ -122,6 +138,10 @@ public sealed partial class MarqueeTextControl : UserControl
 
     private void OnRootPointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
         if (Command != null && Command.CanExecute(CommandParameter))
         {
             Command.Execute(CommandParameter);

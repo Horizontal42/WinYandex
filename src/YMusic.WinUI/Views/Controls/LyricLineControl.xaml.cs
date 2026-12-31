@@ -47,12 +47,14 @@ public sealed partial class LyricLineControl : UserControl
 
     private void UserControl_Loaded(object sender, RoutedEventArgs e)
     {
+        Bindings.Update();
         BindToLine(Line ?? DataContext as LyricLine);
     }
 
     private void UserControl_Unloaded(object sender, RoutedEventArgs e)
     {
         UnbindFromLine();
+        Bindings.StopTracking();
     }
 
     private void UserControl_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
@@ -245,27 +247,32 @@ public sealed partial class LyricLineControl : UserControl
                 return;
             }
 
+            double fromPlainScaleX = LineScale.ScaleX;
+            double fromPlainScaleY = LineScale.ScaleY;
+            double fromPlainTextOp = LineTextBlock.Opacity;
+            double fromPlainPillOp = ActivePillBorder.Opacity;
+
             _currentStoryboard?.Stop();
             var sbPlain = new Storyboard();
             var durPlain = TimeSpan.FromMilliseconds(250);
             var easePlain = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-            var aScaleX = new DoubleAnimation { To = plainScale, Duration = durPlain, EasingFunction = easePlain };
+            var aScaleX = new DoubleAnimation { From = fromPlainScaleX, To = plainScale, Duration = durPlain, EasingFunction = easePlain };
             Storyboard.SetTarget(aScaleX, LineScale);
             Storyboard.SetTargetProperty(aScaleX, "ScaleX");
             sbPlain.Children.Add(aScaleX);
 
-            var aScaleY = new DoubleAnimation { To = plainScale, Duration = durPlain, EasingFunction = easePlain };
+            var aScaleY = new DoubleAnimation { From = fromPlainScaleY, To = plainScale, Duration = durPlain, EasingFunction = easePlain };
             Storyboard.SetTarget(aScaleY, LineScale);
             Storyboard.SetTargetProperty(aScaleY, "ScaleY");
             sbPlain.Children.Add(aScaleY);
 
-            var aTextOp = new DoubleAnimation { To = plainTextOpacity, Duration = durPlain, EasingFunction = easePlain };
+            var aTextOp = new DoubleAnimation { From = fromPlainTextOp, To = plainTextOpacity, Duration = durPlain, EasingFunction = easePlain };
             Storyboard.SetTarget(aTextOp, LineTextBlock);
             Storyboard.SetTargetProperty(aTextOp, "Opacity");
             sbPlain.Children.Add(aTextOp);
 
-            var aPillOp = new DoubleAnimation { To = plainPillOpacity, Duration = durPlain, EasingFunction = easePlain };
+            var aPillOp = new DoubleAnimation { From = fromPlainPillOp, To = plainPillOpacity, Duration = durPlain, EasingFunction = easePlain };
             Storyboard.SetTarget(aPillOp, ActivePillBorder);
             Storyboard.SetTargetProperty(aPillOp, "Opacity");
             sbPlain.Children.Add(aPillOp);
@@ -301,6 +308,12 @@ public sealed partial class LyricLineControl : UserControl
             return;
         }
 
+        double fromScaleX = LineScale.ScaleX;
+        double fromScaleY = LineScale.ScaleY;
+        double fromTextOpacity = LineTextBlock.Opacity;
+        double fromPillOpacity = ActivePillBorder.Opacity;
+        double fromTimestampOpacity = TimestampTextBlock.Opacity;
+
         _currentStoryboard?.Stop();
 
         var sb = new Storyboard();
@@ -310,6 +323,7 @@ public sealed partial class LyricLineControl : UserControl
         // ScaleX
         var animScaleX = new DoubleAnimation
         {
+            From = fromScaleX,
             To = targetScale,
             Duration = duration,
             EasingFunction = ease
@@ -321,6 +335,7 @@ public sealed partial class LyricLineControl : UserControl
         // ScaleY
         var animScaleY = new DoubleAnimation
         {
+            From = fromScaleY,
             To = targetScale,
             Duration = duration,
             EasingFunction = ease
@@ -332,6 +347,7 @@ public sealed partial class LyricLineControl : UserControl
         // Text Opacity
         var animTextOpacity = new DoubleAnimation
         {
+            From = fromTextOpacity,
             To = targetTextOpacity,
             Duration = duration,
             EasingFunction = ease
@@ -343,6 +359,7 @@ public sealed partial class LyricLineControl : UserControl
         // Active Pill Opacity
         var animPillOpacity = new DoubleAnimation
         {
+            From = fromPillOpacity,
             To = targetPillOpacity,
             Duration = duration,
             EasingFunction = ease
@@ -354,6 +371,7 @@ public sealed partial class LyricLineControl : UserControl
         // Timestamp Opacity
         var animTimestampOpacity = new DoubleAnimation
         {
+            From = fromTimestampOpacity,
             To = targetTimestampOpacity,
             Duration = duration,
             EasingFunction = ease

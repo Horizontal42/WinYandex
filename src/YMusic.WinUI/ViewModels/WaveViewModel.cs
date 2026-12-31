@@ -527,26 +527,31 @@ public sealed partial class WaveViewModel : BaseViewModel
         }
     }
 
+    private int _waveStartGeneration;
+
     [RelayCommand]
     public async Task StartWaveAsync(WavePreset? preset = null)
     {
+        int gen = Interlocked.Increment(ref _waveStartGeneration);
         var targetPreset = preset ?? SelectedPreset;
         SelectedPreset = targetPreset;
 
         SetBusy(true);
         ClearError();
-        StatusText = Loc?.CurrentLanguage == "en"
+        RunOnUi(() => StatusText = Loc?.CurrentLanguage == "en"
             ? $"Tuning tracks for \"{targetPreset.Title}\"..."
-            : $"Подбираем треки для «{targetPreset.Title}»...";
+            : $"Подбираем треки для «{targetPreset.Title}»...");
 
         try
         {
             var seeds = BuildPresetSeeds(targetPreset);
             var stationResult = await FetchInitialWaveTracksAsync(targetPreset.StationType, targetPreset.StationTag, seeds).ConfigureAwait(false);
+            if (gen != _waveStartGeneration) return;
 
             if (stationResult?.Sequence == null || stationResult.Sequence.Count == 0)
             {
                 SetError("Could not retrieve tracks from station. Please try again.");
+                RunOnUi(() => StatusText = Loc?.CurrentLanguage == "en" ? "Ready to play" : "Готово к запуску");
                 return;
             }
 
@@ -558,6 +563,7 @@ public sealed partial class WaveViewModel : BaseViewModel
             if (tracks.Count == 0)
             {
                 SetError("No playable tracks received in station response.");
+                RunOnUi(() => StatusText = Loc?.CurrentLanguage == "en" ? "Ready to play" : "Готово к запуску");
                 return;
             }
 
@@ -585,11 +591,18 @@ public sealed partial class WaveViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
-            SetError($"Error starting My Wave: {ex.Message}");
+            if (gen == _waveStartGeneration)
+            {
+                SetError($"Error starting My Wave: {ex.Message}");
+                RunOnUi(() => StatusText = Loc?.CurrentLanguage == "en" ? "Ready to play" : "Готово к запуску");
+            }
         }
         finally
         {
-            SetBusy(false);
+            if (gen == _waveStartGeneration)
+            {
+                SetBusy(false);
+            }
         }
     }
 

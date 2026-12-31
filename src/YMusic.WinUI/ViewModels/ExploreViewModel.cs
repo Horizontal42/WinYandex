@@ -475,11 +475,15 @@ public sealed partial class ExploreViewModel : BaseViewModel
         }
     }
 
+    private int _openAlbumGeneration;
+
     [RelayCommand]
     public async Task OpenAlbumAsync(Album? album)
     {
         if (album == null) return;
         if (IsDetailOpen && ActiveAlbum != null && ActiveAlbum.Id == album.Id) return;
+
+        int gen = Interlocked.Increment(ref _openAlbumGeneration);
 
         App.GetService<INavigationService>().Record(new NavigationEntry("ExploreAlbum", album.Id, Title: album.Title));
         ActiveAlbum = album;
@@ -531,7 +535,7 @@ public sealed partial class ExploreViewModel : BaseViewModel
 
             RunOnUi(() =>
             {
-                if (ActiveAlbum?.Id != album.Id) return;
+                if (gen != _openAlbumGeneration || ActiveAlbum?.Id != album.Id) return;
 
                 if (fullAlbum != null)
                 {

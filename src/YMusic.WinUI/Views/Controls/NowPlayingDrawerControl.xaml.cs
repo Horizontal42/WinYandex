@@ -164,9 +164,10 @@ public sealed partial class NowPlayingDrawerControl : UserControl
     private void CommitDrawerVolumeText()
     {
         if (DrawerVolumePercentageBox == null || DrawerVolumePercentageBadge == null) return;
-        ViewModel.SetVolumeFromInput(DrawerVolumePercentageBox.Text);
+        if (DrawerVolumePercentageBox.Visibility != Visibility.Visible) return;
         DrawerVolumePercentageBox.Visibility = Visibility.Collapsed;
         DrawerVolumePercentageBadge.Visibility = Visibility.Visible;
+        ViewModel.SetVolumeFromInput(DrawerVolumePercentageBox.Text);
     }
 
     private void SeekSlider_PreviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
@@ -245,8 +246,6 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
         SizeChanged -= NowPlayingDrawerControl_SizeChanged;
         SizeChanged += NowPlayingDrawerControl_SizeChanged;
-        HeaderBarGrid.SizeChanged -= HeaderLayout_SizeChanged;
-        HeaderBarGrid.SizeChanged += HeaderLayout_SizeChanged;
         HeaderCenterSyncPanel.SizeChanged -= HeaderLayout_SizeChanged;
         HeaderCenterSyncPanel.SizeChanged += HeaderLayout_SizeChanged;
 
@@ -317,7 +316,6 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         ViewModel.ActiveLyricChanged -= ViewModel_ActiveLyricChanged;
         LyricsListView.VerticalOffsetChanged -= LyricsListView_VerticalOffsetChanged;
         SizeChanged -= NowPlayingDrawerControl_SizeChanged;
-        HeaderBarGrid.SizeChanged -= HeaderLayout_SizeChanged;
         HeaderCenterSyncPanel.SizeChanged -= HeaderLayout_SizeChanged;
         if (_subscribedXamlRoot != null)
         {
@@ -326,6 +324,8 @@ public sealed partial class NowPlayingDrawerControl : UserControl
         }
         _programmaticScrollResetTimer?.Stop();
         _smoothCenterTimer?.Stop();
+        _currentTransition?.Stop();
+        _currentTransition = null;
         ReleaseHiddenBitmaps();
         _textRefreshStoryboard?.Stop();
         _textRefreshStoryboard = null;
@@ -448,33 +448,33 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
     public void UpdateTitleBarInsets()
     {
+        double targetRight = 140;
         try
         {
             if (App.MainWindow?.AppWindow != null)
             {
                 if (App.MainWindow.IsFullScreen)
                 {
-                    HeaderBarGrid.Margin = new Thickness(0, 0, 0, 0);
-                    return;
+                    targetRight = 0;
                 }
-
-                if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported() &&
-                    App.MainWindow.AppWindow.TitleBar != null)
+                else if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported() &&
+                         App.MainWindow.AppWindow.TitleBar != null)
                 {
                     var titleBar = App.MainWindow.AppWindow.TitleBar;
                     double scale = XamlRoot?.RasterizationScale ?? 1.0;
                     if (scale > 0 && titleBar.RightInset > 0)
                     {
-                        double rightMargin = titleBar.RightInset / scale;
-                        HeaderBarGrid.Margin = new Thickness(0, 0, rightMargin, 0);
-                        return;
+                        targetRight = titleBar.RightInset / scale;
                     }
                 }
             }
         }
         catch { }
 
-        HeaderBarGrid.Margin = new Thickness(0, 0, 140, 0);
+        if (Math.Abs(HeaderBarGrid.Margin.Right - targetRight) > 0.5)
+        {
+            HeaderBarGrid.Margin = new Thickness(0, 0, targetRight, 0);
+        }
     }
 
     private void ViewModel_ActiveLyricChanged(object? sender, LyricLine? line)
@@ -955,6 +955,7 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
         sb.Completed += (s, e) =>
         {
+            if (!ReferenceEquals(_currentTransition, sb)) return;
             _currentTransition = null;
             Visibility = Visibility.Collapsed;
             IsHitTestVisible = false;
@@ -971,22 +972,18 @@ public sealed partial class NowPlayingDrawerControl : UserControl
 
         _currentTransition = sb;
         sb.Begin();
-
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-        {
-            if (ViewModel.IsNowPlayingDrawerOpen && Visibility == Visibility.Visible)
-            {
-                UpdateLayout();
-                UpdateTitleBarInsets();
-                App.MainWindow?.SetTitleBar(TitleBarDragRegion);
-                UpdateDragPassthroughRegions();
-            }
-        });
     }
 
     private async void DrawerTrackOptionsFlyout_Opening(object? sender, object e)
     {
-        await ViewModel.PopulatePlaylistSubItemAsync(DrawerAddToPlaylistSubItem);
+        try
+        {
+            await ViewModel.PopulatePlaylistSubItemAsync(DrawerAddToPlaylistSubItem);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[NowPlayingDrawerControl] DrawerTrackOptionsFlyout_Opening error: {ex.Message}");
+        }
     }
 }
 
