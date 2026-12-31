@@ -90,7 +90,6 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         _httpClient.BaseAddress = new Uri(ApiBaseUrl);
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentHeader);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        _httpClient.DefaultRequestHeaders.Add("X-Yandex-Music-Client", ClientHeader);
 
         _jsonOptions = new JsonSerializerOptions
         {
@@ -108,6 +107,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
     }
 
+    private int _authGeneration;
+
     public void SetOAuthToken(string token)
     {
         string? newToken = token?.Trim();
@@ -119,6 +120,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
         if (string.IsNullOrWhiteSpace(_token) || changed)
         {
+            Interlocked.Increment(ref _authGeneration);
             _cachedUserId = null;
             _likedTracksLoaded = false;
             _dislikedTracksLoaded = false;
@@ -252,6 +254,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
     private async Task<IReadOnlyList<string>> LoadLikedTrackIdsAsync(string userId, CancellationToken cancellationToken)
     {
+        int gen = _authGeneration;
         using var response = await SendRequestAsync(HttpMethod.Get, $"users/{userId}/likes/tracks", null, cancellationToken).ConfigureAwait(false);
         if (response == null || !response.IsSuccessStatusCode)
         {
@@ -328,7 +331,10 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 _likedTrackIds.Add(id.Split(':')[0]);
             }
         }
-        _likedTracksLoaded = true;
+        if (gen == _authGeneration)
+        {
+            _likedTracksLoaded = true;
+        }
         LikedTracksLoaded?.Invoke(this, EventArgs.Empty);
 
         return ids;
@@ -508,11 +514,15 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
     {
         if (_dislikedTracksLoaded) return;
 
+        int gen = _authGeneration;
         string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(userId))
         {
             await GetDislikedTrackIdsAsync(userId, cancellationToken).ConfigureAwait(false);
-            _dislikedTracksLoaded = true;
+            if (gen == _authGeneration)
+            {
+                _dislikedTracksLoaded = true;
+            }
         }
     }
 
@@ -1975,7 +1985,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             if (hqFallback.Url != null && hqFallback.Quality != null)
             {
                 TrimCacheIfNeeded(_streamInfoCache);
-                _streamInfoCache[cacheKey] = (hqFallback.Url, hqFallback.Quality, DateTime.UtcNow.AddMinutes(45));
+                _streamInfoCache[$"{AudioQualityPreference.HighestBitrate}:{trackId}"] = (hqFallback.Url, hqFallback.Quality, DateTime.UtcNow.AddMinutes(45));
                 return (hqFallback.Url, hqFallback.Quality);
             }
         }
@@ -1993,6 +2003,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         var json = await downloadInfoResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (json.Contains("not-available-for-other-regions", StringComparison.OrdinalIgnoreCase))
         {
+            YandexBypassProxy.Instance.ReportProxyFailure();
             RegionRestrictionDetected?.Invoke(this, EventArgs.Empty);
             return (null, null);
         }
@@ -3006,10 +3017,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             var req = new HttpRequestMessage(method, endpoint);
             string apiLang = string.Equals(App.Loc?.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
             req.Headers.TryAddWithoutValidation("Accept-Language", apiLang);
-            if (clientHeader != null)
-            {
-                req.Headers.Add("X-Yandex-Music-Client", clientHeader);
-            }
+            req.Headers.Add("X-Yandex-Music-Client", clientHeader ?? ClientHeader);
             if (bufferedBytes != null)
             {
                 var cloned = new ByteArrayContent(bufferedBytes);

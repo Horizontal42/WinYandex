@@ -16,6 +16,7 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
     private string _currentPresetName = "Flat";
     private readonly string _settingsFilePath;
     private readonly object _saveLock = new();
+    private bool _disposed;
     private System.Threading.Timer? _saveTimer;
     private static readonly JsonSerializerOptions SaveJsonOptions = new() { WriteIndented = true };
 
@@ -216,6 +217,7 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
     {
         lock (_saveLock)
         {
+            if (_disposed) return;
             if (_saveTimer == null)
             {
                 _saveTimer = new System.Threading.Timer(_ => FlushSaveSettings(), null, 300, Timeout.Infinite);
@@ -334,8 +336,9 @@ public sealed class EqualizerService : IEqualizerService, IDisposable
     {
         lock (_saveLock)
         {
-            if (_saveTimer == null) return;
-            _saveTimer.Dispose();
+            if (_disposed) return;
+            _disposed = true;
+            _saveTimer?.Dispose();
             _saveTimer = null;
         }
         FlushSaveSettings();

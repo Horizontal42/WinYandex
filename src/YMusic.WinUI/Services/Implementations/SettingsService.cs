@@ -7,7 +7,7 @@ using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI.Services.Implementations;
 
-public sealed class SettingsService : ISettingsService
+public sealed class SettingsService : ISettingsService, IDisposable
 {
     private readonly string _filePath;
     private readonly object _lock = new();
@@ -15,6 +15,7 @@ public sealed class SettingsService : ISettingsService
     private AppSettings _settings = new();
     private System.Threading.Timer? _saveDebounceTimer;
     private bool _isDirty;
+    private bool _disposed;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -931,6 +932,7 @@ public sealed class SettingsService : ISettingsService
     {
         lock (_lock)
         {
+            if (_disposed) return;
             _isDirty = true;
             if (_saveDebounceTimer == null)
             {
@@ -948,19 +950,31 @@ public sealed class SettingsService : ISettingsService
         lock (_lock)
         {
             if (!_isDirty) return;
-            _isDirty = false;
             try
             {
                 string json = JsonSerializer.Serialize(_settings, JsonOptions);
                 string tmpPath = _filePath + ".tmp";
                 File.WriteAllText(tmpPath, json);
                 File.Move(tmpPath, _filePath, overwrite: true);
+                _isDirty = false;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[SettingsService] Failed to save settings: {ex.Message}");
             }
         }
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _saveDebounceTimer?.Dispose();
+            _saveDebounceTimer = null;
+        }
+        Flush();
     }
 
     private void NotifyChanged(string propName)

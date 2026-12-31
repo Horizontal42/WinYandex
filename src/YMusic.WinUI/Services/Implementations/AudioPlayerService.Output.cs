@@ -124,6 +124,11 @@ public sealed partial class AudioPlayerService
                 if (_isDisposed || version != _outputVersion) return;
                 if (await InitializeAudioGraphAsync(version).ConfigureAwait(false)) return;
             }
+            if (version == _outputVersion && !_isDisposed)
+            {
+                Pause();
+                PlaybackFailed?.Invoke(this, "Audio output recovery failed");
+            }
         }
         finally
         {
