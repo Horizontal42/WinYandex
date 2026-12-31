@@ -296,8 +296,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         if (FilteredTracks.Count > 0)
         {
             _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
-            _audioPlayer.IsShuffle = true;
-            await _audioPlayer.PlayQueueAsync(FilteredTracks, 0);
+            await _audioPlayer.ShuffleQueueAsync(FilteredTracks);
         }
     }
 

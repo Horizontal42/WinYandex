@@ -12,7 +12,7 @@ public sealed partial class AudioPlayerService
         get { lock (_queueLock) return _history.Reverse().ToArray(); }
     }
 
-    private void RecordPlayback(Track track)
+    private void OnTrackStarted(Track track, int requestId)
     {
         lock (_queueLock)
         {
@@ -20,6 +20,8 @@ public sealed partial class AudioPlayerService
             _history.Enqueue(track);
         }
         PlayHistoryChanged?.Invoke(this, EventArgs.Empty);
+        if (_settingsService.SloplessEnabled && requestId == _playRequestId && ReferenceEquals(track, _currentTrack))
+            _ = HandleSloplessAiCheckAsync(track, requestId);
     }
 
     public IReadOnlyList<QueueEntry> UpcomingQueue
