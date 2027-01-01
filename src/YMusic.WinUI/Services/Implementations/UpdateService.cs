@@ -24,6 +24,11 @@ namespace YMusic.WinUI.Services.Implementations;
 
 public sealed class UpdateService : IUpdateService
 {
+    private readonly ISettingsService _settings;
+    private string? _approvedExitVersion;
+
+    public UpdateService(ISettingsService settings) => _settings = settings;
+
     private const string RepoOwner = "pixiemays";
     private const string RepoName = "WinYandex";
     private static readonly string RepoUrl = $"https://github.com/{RepoOwner}/{RepoName}";
@@ -103,11 +108,25 @@ public sealed class UpdateService : IUpdateService
 
     public async Task<AppUpdateInfo> CheckForUpdatesAsync(CancellationToken ct = default)
     {
+        try
+        {
+            await _downloadLock.WaitAsync(ct).ConfigureAwait(false);
+            try { return await CheckCoreAsync(ct).ConfigureAwait(false); }
+            finally { _downloadLock.Release(); }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new AppUpdateInfo { CurrentVersion = CurrentVersion, Status = UpdateCheckStatus.Canceled };
+        }
+    }
+
+    private async Task<AppUpdateInfo> CheckCoreAsync(CancellationToken ct)
+    {
         string currentVer = CurrentVersion;
         var info = new AppUpdateInfo
         {
             CurrentVersion = currentVer,
-            IsUpdateAvailable = false
+            Status = UpdateCheckStatus.Failed
         };
 
         if (IsVelopackInstalled)
@@ -119,13 +138,13 @@ public sealed class UpdateService : IUpdateService
                 try
                 {
                     mgr = _primaryVelopackManager.Value ?? new UpdateManager(CreateGithubSource());
-                    veloUpdate = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
+                    veloUpdate = await mgr.CheckForUpdatesAsync().WaitAsync(ct).ConfigureAwait(false);
                 }
-                catch (Exception apiEx)
+                catch (Exception apiEx) when (!ct.IsCancellationRequested)
                 {
                     Debug.WriteLine($"[UpdateService] Velopack GithubSource failed, trying SimpleWebSource fallback: {apiEx.Message}");
                     mgr = new UpdateManager(CreateDirectWebSource());
-                    veloUpdate = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
+                    veloUpdate = await mgr.CheckForUpdatesAsync().WaitAsync(ct).ConfigureAwait(false);
                 }
 
                 if (veloUpdate != null)
@@ -138,11 +157,6 @@ public sealed class UpdateService : IUpdateService
                     bool alreadyReady = mgr.UpdatePendingRestart != null &&
                                         mgr.UpdatePendingRestart.Version == veloUpdate.TargetFullRelease.Version;
 
-                    _activeVelopackManager = mgr;
-                    _pendingVeloUpdate = veloUpdate;
-                    _isVelopackUpdateDownloaded = alreadyReady;
-
-                    info.IsUpdateAvailable = true;
                     info.IsVelopackUpdate = true;
                     info.IsDeltaUpdate = isDelta;
                     info.IsReadyToInstall = alreadyReady;
@@ -153,10 +167,16 @@ public sealed class UpdateService : IUpdateService
                     info.HtmlUrl = $"{RepoUrl}/releases/tag/v{latestVer}";
 
                     await PopulateReleaseNotesAsync(info, latestVer, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    info.Status = UpdateCheckStatus.Available;
+                    _activeVelopackManager = mgr;
+                    _pendingVeloUpdate = veloUpdate;
+                    _isVelopackUpdateDownloaded = alreadyReady;
                     _pendingAppUpdate = info;
                 }
                 else
                 {
+                    info.Status = UpdateCheckStatus.Current;
                     _isVelopackUpdateDownloaded = false;
                     _pendingVeloUpdate = null;
                     _pendingAppUpdate = null;
@@ -166,6 +186,7 @@ public sealed class UpdateService : IUpdateService
             }
             catch (Exception ex)
             {
+                ct.ThrowIfCancellationRequested();
                 Debug.WriteLine($"[UpdateService] Velopack CheckForUpdates error: {ex.Message}");
                 return info;
             }
@@ -258,13 +279,13 @@ public sealed class UpdateService : IUpdateService
             {
                 response?.Dispose();
                 string? redirectTag = await TryResolveLatestTagFromWebRedirectAsync(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(redirectTag))
                 {
                     return info;
                 }
 
                 tagName = redirectTag;
-                string fallbackClean = tagName.TrimStart('v', 'V');
                 info.ReleaseName = $"WinYandex {tagName}";
                 info.HtmlUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{tagName}";
                 info.AssetName = "WinYandex-win-Setup.exe";
@@ -273,9 +294,11 @@ public sealed class UpdateService : IUpdateService
             }
 
             string cleanTag = tagName.TrimStart('v', 'V');
+            if (!Version.TryParse(cleanTag.Split(new[] { '-', '+' }, 2)[0], out _)) return info;
             info.LatestVersion = cleanTag;
 
             await PopulateReleaseNotesAsync(info, cleanTag, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             // Attempt to extract expected SHA-256 hash from original release body (or fallback to release notes)
             if (!string.IsNullOrWhiteSpace(info.AssetName))
@@ -284,14 +307,12 @@ public sealed class UpdateService : IUpdateService
                     ?? ExtractHashFromText(info.ReleaseNotes, info.AssetName);
             }
 
-            info.IsUpdateAvailable = IsNewerVersion(cleanTag, currentVer);
-            if (info.IsUpdateAvailable)
-            {
-                _pendingAppUpdate = info;
-            }
+            info.Status = IsNewerVersion(cleanTag, currentVer) ? UpdateCheckStatus.Available : UpdateCheckStatus.Current;
+            _pendingAppUpdate = info.IsUpdateAvailable ? info : null;
         }
         catch (Exception ex)
         {
+            ct.ThrowIfCancellationRequested();
             Debug.WriteLine($"[UpdateService] CheckForUpdates error: {ex.Message}");
         }
 
@@ -424,6 +445,7 @@ public sealed class UpdateService : IUpdateService
         {
             string webLatestUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/latest";
             using var resp = await NoRedirectHttpClient.GetAsync(webLatestUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if ((int)resp.StatusCode is < 300 or >= 400) return null;
             var location = resp.Headers.Location?.ToString();
             if (string.IsNullOrWhiteSpace(location)) return null;
 
@@ -452,6 +474,9 @@ public sealed class UpdateService : IUpdateService
         await _downloadLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (update.IsVelopackUpdate &&
+                _pendingVeloUpdate?.TargetFullRelease.Version.ToString() != update.LatestVersion)
+                throw new InvalidOperationException("The selected release has changed. Check for updates again.");
             if (update.IsVelopackUpdate && _activeVelopackManager != null && _pendingVeloUpdate != null)
         {
             if (_isVelopackUpdateDownloaded &&
@@ -649,16 +674,25 @@ public sealed class UpdateService : IUpdateService
     private static string? _lastVerifiedFilePath;
     private static string? _lastVerifiedSha256;
 
-    public void InstallAndRestart(string? installerFilePath = null)
+    public bool ApproveInstallOnExit(AppUpdateInfo update)
     {
-        if (IsVelopackInstalled &&
-            _activeVelopackManager != null &&
-            _pendingVeloUpdate != null &&
-            _isVelopackUpdateDownloaded)
+        if (!IsUpdateReadyToInstall || _pendingVeloUpdate?.TargetFullRelease.Version.ToString() != update.LatestVersion ||
+            !update.CanApplyOnExit(_settings.AutoUpdateMode, _settings.SkippedUpdateVersion, update.LatestVersion))
+            return false;
+        _approvedExitVersion = update.LatestVersion;
+        return true;
+    }
+
+    public void InstallAndRestart(AppUpdateInfo update, string? installerFilePath = null)
+    {
+        if (update.IsVelopackUpdate)
         {
-            if (Interlocked.Exchange(ref _applyStarted, 1) != 0) return;
             var mgr = _activeVelopackManager;
-            var target = _pendingVeloUpdate.TargetFullRelease;
+            var target = _pendingVeloUpdate?.TargetFullRelease;
+            if (mgr == null || target == null || !IsUpdateReadyToInstall ||
+                target.Version.ToString() != update.LatestVersion || mgr.UpdatePendingRestart?.Version != target.Version)
+                throw new InvalidOperationException("The selected release has changed. Check for updates again.");
+            if (Interlocked.Exchange(ref _applyStarted, 1) != 0) return;
             try { App.ShutdownServices(); } catch { }
             mgr.ApplyUpdatesAndRestart(target);
             return;
@@ -739,15 +773,20 @@ public sealed class UpdateService : IUpdateService
     public void SchedulePendingUpdateOnExit()
     {
         if (Volatile.Read(ref _applyStarted) != 0) return;
-        if (!IsVelopackInstalled || !_isVelopackUpdateDownloaded || _activeVelopackManager == null || _pendingVeloUpdate == null)
+        var update = _pendingAppUpdate;
+        var target = _pendingVeloUpdate?.TargetFullRelease;
+        var mgr = _activeVelopackManager;
+        if (!IsVelopackInstalled || !IsUpdateReadyToInstall || mgr == null || target == null || update == null ||
+            target.Version.ToString() != update.LatestVersion ||
+            !update.CanApplyOnExit(_settings.AutoUpdateMode, _settings.SkippedUpdateVersion, _approvedExitVersion))
         {
             return;
         }
 
-        if (Interlocked.Exchange(ref _applyStarted, 1) != 0) return;
         try
         {
-            _activeVelopackManager.WaitExitThenApplyUpdates(_pendingVeloUpdate.TargetFullRelease, silent: true, restart: false);
+            if (mgr.UpdatePendingRestart?.Version != target.Version || Interlocked.Exchange(ref _applyStarted, 1) != 0) return;
+            mgr.WaitExitThenApplyUpdates(target, silent: true, restart: false);
         }
         catch (Exception ex)
         {

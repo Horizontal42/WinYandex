@@ -22,6 +22,8 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     public BulkObservableCollection<Album> LikedAlbums { get; } = new();
     public BulkObservableCollection<Track> SelectedPlaylistTracks { get; } = new();
     private readonly List<Track> _allSelectedTracks = new();
+    private Playlist? _displayedPlaylist;
+    private CancellationTokenSource? _importCancellation;
     private readonly TrackListFilter _filter;
     [ObservableProperty]
     private int _sortIndex;
@@ -110,6 +112,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
     partial void OnSelectedPlaylistChanged(Playlist? value)
     {
+        _displayedPlaylist = null;
         if (value != null)
         {
             value.IsPinned = _pinnedItemsService.IsPlaylistPinned(value.Uid, value.Kind);
@@ -274,6 +277,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     public string PlaylistTitlePlaceholder => Loc?.CurrentLanguage == "en" ? "Playlist name (required)" : "Название плейлиста (обязательно)";
     public string PlaylistDescPlaceholder => Loc?.CurrentLanguage == "en" ? "Description (optional)" : "Описание (необязательно)";
     public string PlaylistPublicToggleText => Loc?.CurrentLanguage == "en" ? "Public playlist" : "Публичный плейлист";
+    public string PlaylistPrivateToggleText => Loc?.CurrentLanguage == "en" ? "Private playlist" : "Приватный плейлист";
     public string SaveButtonText => Loc?.CurrentLanguage == "en" ? "Save" : "Сохранить";
     public string CancelButtonText => Loc?.CurrentLanguage == "en" ? "Cancel" : "Отмена";
     public string DeleteButtonText => Loc?.CurrentLanguage == "en" ? "Delete" : "Удалить";
@@ -329,6 +333,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         OnPropertyChanged(nameof(PlaylistTitlePlaceholder));
         OnPropertyChanged(nameof(PlaylistDescPlaceholder));
         OnPropertyChanged(nameof(PlaylistPublicToggleText));
+        OnPropertyChanged(nameof(PlaylistPrivateToggleText));
         OnPropertyChanged(nameof(SaveButtonText));
         OnPropertyChanged(nameof(CancelButtonText));
         OnPropertyChanged(nameof(DeleteButtonText));
@@ -368,6 +373,9 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
     [ObservableProperty]
     private string _importCustomTitle = string.Empty;
+
+    [ObservableProperty]
+    private bool _isImportedPlaylistPublic;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotImporting))]
@@ -488,6 +496,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     {
         ImportUrl = string.Empty;
         ImportCustomTitle = string.Empty;
+        IsImportedPlaylistPublic = false;
         IsImporting = false;
         IsImportFinished = false;
         ImportProgressValue = 0;
@@ -515,6 +524,10 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             return;
         }
 
+        using var operation = new CancellationTokenSource();
+        _importCancellation = operation;
+        var ct = operation.Token;
+        var account = _musicService.CurrentToken;
         IsImporting = true;
         IsImportFinished = false;
         ImportProgressValue = 0;
@@ -524,7 +537,8 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
 
         try
         {
-            var spotifyData = await _spotifyImportService.FetchSpotifyPlaylistAsync(ImportUrl);
+            var spotifyData = await _spotifyImportService.FetchSpotifyPlaylistAsync(ImportUrl, ct);
+            if (ct.IsCancellationRequested || account != _musicService.CurrentToken) return;
             if (spotifyData == null || spotifyData.Tracks.Count == 0)
             {
                 ImportStatusText = Loc?.CurrentLanguage == "en"
@@ -541,6 +555,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             {
                 RunOnUi(() =>
                 {
+                    if (ct.IsCancellationRequested || !IsImporting) return;
                     ImportProgressValue = report.Total > 0 ? (double)report.Current / report.Total * 100.0 : 0.0;
                     ImportStatusText = Loc?.CurrentLanguage == "en"
                         ? $"Searching Yandex Music: {report.Current} / {report.Total} (found: {report.FoundCount})...\n{report.CurrentTrackName}"
@@ -551,31 +566,48 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
             var result = await _spotifyImportService.ImportToYandexAsync(
                 spotifyData,
                 targetTitle,
-                progress);
+                progress, ct, isPublic: IsImportedPlaylistPublic);
 
             await RunOnUiAsync(() =>
             {
-                IsImportFinished = true;
+                if (ct.IsCancellationRequested || account != _musicService.CurrentToken) return;
+                bool en = Loc?.CurrentLanguage == "en";
+                string summary = en
+                    ? $"Matched {result.FoundTracks} of {result.TotalTracks} tracks from Spotify. Skipped {result.UnmatchedTrackNames.Count}."
+                    : $"Найдено совпадений: {result.FoundTracks} из {result.TotalTracks}. Пропущено: {result.UnmatchedTrackNames.Count}.";
+                if (result.CreatedPlaylist == null)
+                {
+                    ImportStatusText = (result.FoundTracks == 0
+                        ? (en ? "No reliable matches. " : "Нет надёжных совпадений. ")
+                        : (en ? "Playlist creation could not be confirmed. " : "Не удалось подтвердить создание плейлиста. ")) + summary;
+                    return;
+                }
                 LastImportedPlaylist = result.CreatedPlaylist;
-
-                ImportResultSummary = Loc?.CurrentLanguage == "en"
-                    ? $"Successfully imported {result.FoundTracks} of {result.TotalTracks} tracks into \"{result.CreatedPlaylist?.Title ?? targetTitle}\"!"
-                    : $"Успешно импортировано {result.FoundTracks} из {result.TotalTracks} треков в плейлист «{result.CreatedPlaylist?.Title ?? targetTitle}»!";
+                ImportResultSummary = summary + (result.ConfirmedTracks is int saved
+                    ? (en ? $" Confirmed in the playlist: {saved} of {result.FoundTracks}."
+                          : $" Подтверждено в плейлисте: {saved} из {result.FoundTracks}.")
+                    : (en ? " Could not verify the playlist contents." : " Не удалось проверить содержимое плейлиста."));
+                IsImportFinished = true;
             });
 
-            await LoadPlaylistsAsync();
+            if (!ct.IsCancellationRequested && account == _musicService.CurrentToken && result.CreatedPlaylist != null)
+                await LoadPlaylistsAsync();
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[StartImportAsync error] {ex.Message}");
             RunOnUi(() =>
             {
-                ImportStatusText = ex.Message;
+                if (!ct.IsCancellationRequested && account == _musicService.CurrentToken) ImportStatusText = ex.Message;
             });
         }
         finally
         {
-            RunOnUi(() => IsImporting = false);
+            if (ReferenceEquals(_importCancellation, operation))
+            {
+                _importCancellation = null;
+                IsImporting = false;
+            }
         }
     }
 
@@ -828,29 +860,39 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     [RelayCommand]
     public async Task RemoveTrackFromCurrentPlaylistAsync(Track? track)
     {
-        if (track == null || SelectedPlaylist == null || !IsSelectedPlaylistOwned) return;
-
-        int index = _allSelectedTracks.IndexOf(track);
-        if (index < 0) return;
+        var snapshot = _displayedPlaylist;
+        var account = _musicService.CurrentToken;
+        if (track == null || snapshot == null || !IsSelectedPlaylistOwned) return;
 
         await _removeTrackLock.WaitAsync();
         try
         {
-            index = _allSelectedTracks.IndexOf(track);
-            if (index < 0) return;
-            bool ok = await _musicService.RemoveTrackFromPlaylistAsync(SelectedPlaylist.Uid, SelectedPlaylist.Kind, index);
-            if (ok)
+            bool StillViewing() => ReferenceEquals(snapshot, _displayedPlaylist) &&
+                snapshot.Equals(SelectedPlaylist) && account == _musicService.CurrentToken;
+            if (!StillViewing()) return;
+
+            // The server counts unresolved rows too. Each displayed occurrence has its own identity.
+            int index = snapshot.Tracks.FindIndex(row => ReferenceEquals(row.Track, track));
+            bool ok = index >= 0 && Track.IsSameTrackId(snapshot.Tracks[index].Id, track.Id) &&
+                await _musicService.RemoveTrackFromPlaylistAsync(snapshot.Uid, snapshot.Kind, index,
+                    snapshot.Tracks[index].Id, snapshot.Revision);
+            if (!StillViewing()) return;
+
+            var updated = await _musicService.GetPlaylistWithTracksAsync(snapshot.Uid, snapshot.Kind);
+            if (!StillViewing()) return;
+            if (updated != null)
             {
-                SelectedPlaylistTracks.Remove(track);
-                _allSelectedTracks.Remove(track);
+                _displayedPlaylist = updated;
+                _allSelectedTracks.Clear();
+                _allSelectedTracks.AddRange(updated.ResolvedTracks);
                 ApplyTrackFilter();
                 UpdateFormattedTrackCountAndDuration();
-                ShowToast(Loc?.CurrentLanguage == "en" ? "Track removed from playlist" : "Трек удалён из плейлиста");
             }
-            else
-            {
-                ShowToast(Loc?.CurrentLanguage == "en" ? "Failed to remove track" : "Не удалось удалить трек");
-            }
+            bool en = Loc?.CurrentLanguage == "en";
+            ShowToast(ok
+                ? (en ? "Track removed from playlist" : "Трек удалён из плейлиста")
+                : (en ? "Removal not confirmed. Check the playlist and select the track again."
+                      : "Удаление не подтверждено. Проверьте плейлист и выберите трек заново."));
         }
         catch (Exception ex)
         {
@@ -883,15 +925,6 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     [RelayCommand]
     public async Task LoadPlaylistsAsync()
     {
-        if (string.IsNullOrWhiteSpace(_musicService.CurrentToken))
-        {
-            var token = _credentialStorage.GetToken();
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                _musicService.SetOAuthToken(token);
-            }
-        }
-
         string? userId = _credentialStorage.GetUserId();
         if (string.IsNullOrWhiteSpace(userId))
         {
@@ -978,6 +1011,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
         RunOnUi(() =>
         {
             SelectedPlaylist = playlist;
+            _displayedPlaylist = null;
             OnPropertyChanged(nameof(IsDetailPinned));
 
             _filter.Invalidate();
@@ -1059,6 +1093,7 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
                 if (fullPlaylist != null)
                 {
                     SelectedPlaylist = fullPlaylist;
+                    _displayedPlaylist = fullPlaylist;
                     FormattedTrackCount = fullPlaylist.FormattedTrackCount;
                     OnPropertyChanged(nameof(IsDetailPinned));
                     OnPropertyChanged(nameof(IsDetailLiked));
@@ -1736,6 +1771,11 @@ public sealed partial class PlaylistsViewModel : BaseViewModel
     {
         RunOnUi(() =>
         {
+            _importCancellation?.Cancel();
+            _importCancellation = null;
+            IsImportDialogOpen = IsImporting = IsImportFinished = false;
+            LastImportedPlaylist = null;
+            ImportUrl = ImportCustomTitle = ImportResultSummary = ImportStatusText = string.Empty;
             Playlists.Clear();
             LikedAlbums.Clear();
             _filter.Invalidate();

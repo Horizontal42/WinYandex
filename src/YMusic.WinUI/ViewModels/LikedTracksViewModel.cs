@@ -94,6 +94,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
 
     private async Task HandleTrackLikeChangedAsync(string trackId, bool isLiked)
     {
+        var session = _musicService.SessionToken;
         try
         {
             if (isLiked)
@@ -107,7 +108,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 {
                     try
                     {
-                        var fetched = await _musicService.GetTracksAsync(new[] { trackId }).ConfigureAwait(false);
+                        var fetched = await _musicService.GetTracksAsync(new[] { trackId }, session).ConfigureAwait(false);
                         trackToAdd = fetched.FirstOrDefault();
                     }
                     catch
@@ -119,7 +120,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 {
                     RunOnUi(() =>
                     {
-                        if (!_musicService.IsTrackLiked(trackId)) return;
+                        if (session.IsCancellationRequested || !_musicService.IsTrackLiked(trackId)) return;
 
                         var existing = _allTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackToAdd.Id));
                         if (existing != null)
@@ -137,6 +138,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
             {
                 RunOnUi(() =>
                 {
+                    if (session.IsCancellationRequested) return;
                     var existing = _allTracks.FirstOrDefault(t => Track.IsSameTrackId(t.Id, trackId));
                     if (existing != null)
                     {
@@ -158,39 +160,30 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
     public async Task LoadTracksAsync()
     {
         int generation = Interlocked.Increment(ref _loadGeneration);
-        var cts = new CancellationTokenSource();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_musicService.SessionToken);
         var oldCts = Interlocked.Exchange(ref _loadCts, cts);
         if (oldCts != null) { try { oldCts.Cancel(); } catch { } }
         var token = cts.Token;
 
-        string? userId = _credentialStorage.GetUserId();
-        if (string.IsNullOrWhiteSpace(userId))
+        SetBusy(true);
+        ClearError();
+        try
         {
-            var profile = await _musicService.GetAccountStatusAsync();
-            if (token.IsCancellationRequested || generation != _loadGeneration)
+            string? userId = _credentialStorage.GetUserId();
+            if (string.IsNullOrWhiteSpace(userId))
             {
-                cts.Dispose();
-                return;
-            }
-            if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
-            {
+                var profile = await _musicService.GetAccountStatusAsync(token);
+                if (token.IsCancellationRequested || generation != _loadGeneration) return;
+                if (profile == null || string.IsNullOrWhiteSpace(profile.UserId))
+                {
+                    SetError("User ID not available. Please log in.");
+                    return;
+                }
                 userId = profile.UserId;
                 _credentialStorage.SaveUserId(userId);
             }
-            else
-            {
-                SetError("User ID not available. Please log in.");
-                cts.Dispose();
-                return;
-            }
-        }
 
-        SetBusy(true);
-        ClearError();
-
-        try
-        {
-            var likedIds = await _musicService.GetLikedTrackIdsAsync(userId);
+            var likedIds = await _musicService.GetLikedTrackIdsAsync(userId, token);
             if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             if (likedIds.Count == 0)
@@ -207,7 +200,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
                 return;
             }
 
-            var tracks = await _musicService.GetTracksAsync(likedIds);
+            var tracks = await _musicService.GetTracksAsync(likedIds, token);
             if (token.IsCancellationRequested || generation != _loadGeneration) return;
 
             RunOnUi(() =>
@@ -237,6 +230,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
             {
                 SetBusy(false);
             }
+            Interlocked.CompareExchange(ref _loadCts, null, cts);
             cts.Dispose();
         }
     }
@@ -296,8 +290,7 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
         if (FilteredTracks.Count > 0)
         {
             _audioPlayer.CurrentPlaybackMode = PlaybackMode.LikedTracks;
-            _audioPlayer.IsShuffle = true;
-            await _audioPlayer.PlayQueueAsync(FilteredTracks, 0);
+            await _audioPlayer.ShuffleQueueAsync(FilteredTracks);
         }
     }
 
@@ -310,8 +303,14 @@ public sealed partial class LikedTracksViewModel : BaseViewModel
 
     public void Reset()
     {
+        Interlocked.Increment(ref _loadGeneration);
+        var load = Interlocked.Exchange(ref _loadCts, null);
+        try { load?.Cancel(); } catch (ObjectDisposedException) { }
         RunOnUi(() =>
         {
+            SetBusy(false);
+            SearchFilter = string.Empty;
+            ClearError();
             HasLoaded = false;
             _filter.Invalidate();
             _allTracks.Clear();

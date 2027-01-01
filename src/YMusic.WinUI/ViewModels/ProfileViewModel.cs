@@ -902,7 +902,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string AudioCacheDesc => IsRussian ? "Сохранение треков на диске для мгновенного запуска (0 мс) без повторного скачивания" : "Save played tracks offline on disk for instant 0 ms replay without network re-downloading";
 
     public string CacheLocationTitle => IsRussian ? "Расположение кэша" : "Audio Cache Location";
-    public string CacheLocationDesc => IsRussian ? "Директория на диске для хранения кэшированных треков" : "Disk folder for storing cached audio tracks";
+    public string CacheLocationDesc => IsRussian ? "В выбранной папке будет создана подпапка WinYandex.Cache" : "Tracks are stored in a WinYandex.Cache subfolder of the selected folder";
     public string CurrentCachePath => _audioCacheService.CacheDirectory;
     public bool IsCustomCachePath => !string.IsNullOrEmpty(_settingsService.AudioCacheLocation);
     public string ChangeCacheFolderButtonText => IsRussian ? "Выбрать папку" : "Change Folder";
@@ -935,7 +935,7 @@ public sealed partial class ProfileViewModel : BaseViewModel
     public string SwitchDisabledText => IsRussian ? "Отключено" : "Disabled";
 
     public string CheckUpdatesButtonText => IsRussian ? "Проверить обновления" : "Check for Updates";
-    public bool IsUpdateReadyToInstall => AvailableUpdate?.IsReadyToInstall == true || _updateService.IsUpdateReadyToInstall;
+    public bool IsUpdateReadyToInstall => AvailableUpdate?.IsReadyToInstall == true;
     public string DownloadUpdateButtonText => IsUpdateReadyToInstall
         ? (Loc?["Update_Modal_InstallRestart"] is { } s && s != "Update_Modal_InstallRestart" ? s : (IsRussian ? "Обновить и перезапустить" : "Update & Restart"))
         : (IsRussian ? "Скачать и обновить" : "Download & Install");
@@ -1835,8 +1835,9 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 return;
             }
 
-            _musicService.SetOAuthToken(token);
-            var profile = await _musicService.GetAccountStatusAsync();
+            var session = _musicService.SessionToken;
+            var profile = await _musicService.GetAccountStatusAsync(session);
+            if (session != _musicService.SessionToken) return;
             if (profile == null && _loginViewModel.CurrentUser != null)
             {
                 profile = _loginViewModel.CurrentUser;
@@ -2073,12 +2074,14 @@ public sealed partial class ProfileViewModel : BaseViewModel
                 OnPropertyChanged(nameof(IsCustomCachePath));
                 CalculateCacheSize();
                 ShowNotification(IsRussian
-                    ? $"Папка кэша изменена: {selectedPath}"
-                    : $"Cache folder changed: {selectedPath}");
+                    ? $"Папка кэша изменена: {CurrentCachePath}"
+                    : $"Cache folder changed: {CurrentCachePath}");
             }
         }
         catch (Exception ex)
         {
+            OnPropertyChanged(nameof(CurrentCachePath));
+            OnPropertyChanged(nameof(IsCustomCachePath));
             ShowNotification(IsRussian
                 ? $"Ошибка при выборе папки: {ex.Message}"
                 : $"Failed to change cache folder: {ex.Message}");
@@ -2135,6 +2138,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
+            OnPropertyChanged(nameof(CurrentCachePath));
+            OnPropertyChanged(nameof(IsCustomCachePath));
             ShowNotification(IsRussian ? $"Ошибка сброса папки: {ex.Message}" : $"Reset failed: {ex.Message}");
         }
     }
@@ -2146,18 +2151,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
         {
             await _audioCacheService.ClearCacheAsync();
 
-            string cacheFolder = _audioCacheService.CacheDirectory;
-            if (Directory.Exists(cacheFolder))
-            {
-                var files = Directory.GetFiles(cacheFolder);
-                foreach (var f in files)
-                {
-                    try { File.Delete(f); } catch { }
-                }
-            }
-
             CalculateCacheSize();
-            ShowNotification(IsRussian ? "Аудио и системный кэш успешно очищены." : "Audio and application cache successfully cleared.");
+            ShowNotification(IsRussian ? "Аудиокэш очищен." : "Audio cache cleared.");
         }
         catch (Exception ex)
         {
@@ -2239,20 +2234,20 @@ public sealed partial class ProfileViewModel : BaseViewModel
         try
         {
             var update = await _updateService.CheckForUpdatesAsync();
-            AvailableUpdate = update;
-            IsUpdateAvailable = update.IsUpdateAvailable;
-            OnPropertyChanged(nameof(IsUpdateReadyToInstall));
-            OnPropertyChanged(nameof(DownloadUpdateButtonText));
-
-            if (update.IsUpdateAvailable)
+            if (update.Status == UpdateCheckStatus.Canceled)
             {
-                NewVersionTag = $"v{update.LatestVersion}";
-                UpdateReleaseNotes = update.GetReleaseNotes(IsRussian);
-                UpdateStatusText = update.IsReadyToInstall
-                    ? (IsRussian ? $"Обновление {NewVersionTag} готово к установке!" : $"Update {NewVersionTag} is ready to install!")
-                    : (IsRussian ? $"Доступна новая версия: {NewVersionTag}!" : $"New version available: {NewVersionTag}!");
+                UpdateStatusText = IsRussian ? "Проверка отменена." : "Update check canceled.";
+                return;
             }
-            else
+            if (update.Status == UpdateCheckStatus.Failed)
+            {
+                UpdateStatusText = IsRussian
+                    ? "Не удалось проверить обновления. Попробуйте позже."
+                    : "Could not check for updates. Please try again later.";
+                return;
+            }
+            SetAvailableUpdate(update);
+            if (update.Status == UpdateCheckStatus.Current)
             {
                 UpdateStatusText = IsRussian
                     ? $"У вас последняя версия ({update.CurrentVersion})."
@@ -2274,14 +2269,8 @@ public sealed partial class ProfileViewModel : BaseViewModel
     [RelayCommand]
     public async Task DownloadAndInstallUpdateAsync()
     {
-        if (AvailableUpdate == null || IsDownloadingUpdate) return;
-
-        if (AvailableUpdate.IsReadyToInstall || _updateService.IsUpdateReadyToInstall)
-        {
-            UpdateProgressText = IsRussian ? "Перезапуск для установки..." : "Restarting to install...";
-            _updateService.InstallAndRestart(null);
-            return;
-        }
+        var update = AvailableUpdate;
+        if (update?.IsUpdateAvailable != true || IsDownloadingUpdate) return;
 
         IsDownloadingUpdate = true;
         UpdateDownloadProgress = 0;
@@ -2302,14 +2291,14 @@ public sealed partial class ProfileViewModel : BaseViewModel
 
         try
         {
-            string installerPath = await _updateService.DownloadUpdateAsync(AvailableUpdate, progress);
+            string? installerPath = update.IsReadyToInstall ? null : await _updateService.DownloadUpdateAsync(update, progress);
             UpdateProgressText = IsRussian ? "Запуск установщика..." : "Launching installer...";
-            _updateService.InstallAndRestart(installerPath);
+            _updateService.InstallAndRestart(update, installerPath);
         }
         catch (Exception ex)
         {
             IsDownloadingUpdate = false;
-            UpdateStatusText = IsRussian ? $"Не удалось скачать обновление: {ex.Message}" : $"Failed to download update: {ex.Message}";
+            UpdateStatusText = IsRussian ? $"Не удалось установить обновление: {ex.Message}" : $"Failed to install update: {ex.Message}";
             ShowNotification(UpdateStatusText);
         }
     }

@@ -7,9 +7,10 @@ namespace YMusic.WinUI.Services.Interfaces;
 public interface IYandexMusicService
 {
     string? CurrentToken { get; }
+    CancellationToken SessionToken { get; }
     void SetOAuthToken(string token);
 
-    event EventHandler? UnauthorizedResponseReceived;
+    event EventHandler<CancellationToken>? UnauthorizedResponseReceived;
     event EventHandler? ConnectionChanged;
     bool HasConnectionError { get; }
     event EventHandler? RegionRestrictionDetected;
@@ -40,7 +41,7 @@ public interface IYandexMusicService
     Task<Playlist?> CreatePlaylistAsync(string title, string? description = null, bool isPublic = true, CancellationToken cancellationToken = default);
     Task<bool> DeletePlaylistAsync(long ownerUid, int kind, CancellationToken cancellationToken = default);
     Task<bool> RenamePlaylistAsync(long ownerUid, int kind, string newTitle, string? newDescription = null, CancellationToken cancellationToken = default);
-    Task<bool> RemoveTrackFromPlaylistAsync(long ownerUid, int kind, int trackIndex, CancellationToken cancellationToken = default);
+    Task<bool> RemoveTrackFromPlaylistAsync(long ownerUid, int kind, int trackIndex, string expectedTrackId, int expectedRevision, CancellationToken cancellationToken = default);
     Task<bool> AddTrackToPlaylistAsync(long ownerUid, int kind, string trackId, string? albumId = null, CancellationToken cancellationToken = default);
     Task<bool> AddTracksToPlaylistAsync(long ownerUid, int kind, IEnumerable<(string TrackId, string? AlbumId)> tracks, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Album>> GetLikedAlbumsAsync(string userId, CancellationToken cancellationToken = default);

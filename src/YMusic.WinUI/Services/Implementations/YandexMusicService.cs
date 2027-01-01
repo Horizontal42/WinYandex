@@ -67,9 +67,12 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
     };
     private string? _cachedUserId;
+    private int _authGeneration;
+    private readonly object _sessionLock = new();
+    private CancellationTokenSource _session = new();
     private string? _token;
 
-    public event EventHandler? UnauthorizedResponseReceived;
+    public event EventHandler<CancellationToken>? UnauthorizedResponseReceived;
     public event EventHandler? RegionRestrictionDetected;
     public event EventHandler<(string TrackId, bool IsLiked)>? TrackLikeChanged;
     public event EventHandler<(string TrackId, bool IsDisliked)>? TrackDislikeChanged;
@@ -79,7 +82,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
     public event EventHandler? LikedTracksLoaded;
     public event EventHandler? DislikedTracksLoaded;
 
-    public string? CurrentToken => _token;
+    public string? CurrentToken { get { lock (_sessionLock) return _token; } }
+    public CancellationToken SessionToken { get { lock (_sessionLock) return _session.Token; } }
 
     public YandexMusicService(ICredentialStorageService? credentialStorage = null, HttpClient? httpClient = null)
     {
@@ -88,6 +92,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         _httpClient = httpClient ?? new HttpClient(YandexBypassProxy.CreateHandler(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(15)));
         _httpClient.Timeout = TimeSpan.FromSeconds(25);
         _httpClient.BaseAddress = new Uri(ApiBaseUrl);
+        _httpClient.DefaultRequestHeaders.Authorization = null;
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentHeader);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
@@ -107,19 +112,19 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
     }
 
-    private int _authGeneration;
-
     public void SetOAuthToken(string token)
     {
-        string? newToken = token?.Trim();
-        bool changed = !string.Equals(_token, newToken, StringComparison.Ordinal);
-        _token = newToken;
-
-        // Never attach Authorization to _httpClient.DefaultRequestHeaders so external CDN/lyrics URLs never receive OAuth tokens.
-        _httpClient.DefaultRequestHeaders.Authorization = null;
-
-        if (string.IsNullOrWhiteSpace(_token) || changed)
+        string? next = string.IsNullOrWhiteSpace(token) ? null : token.Trim();
+        CancellationTokenSource previous;
+        Task cancellation;
+        lock (_sessionLock)
         {
+            if (_token == next && next != null) return;
+            previous = _session;
+            // CancelAsync marks the token now and runs callbacks outside the lock.
+            cancellation = previous.CancelAsync();
+            _session = new CancellationTokenSource();
+            _token = next;
             Interlocked.Increment(ref _authGeneration);
             _cachedUserId = null;
             _likedTracksLoaded = false;
@@ -142,6 +147,15 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             lock (_likedPlaylistKeys) { _likedPlaylistKeys.Clear(); }
             lock (_likedArtistIds) { _likedArtistIds.Clear(); }
         }
+
+        _ = DisposePreviousSessionAsync(previous, cancellation);
+    }
+
+    private static async Task DisposePreviousSessionAsync(CancellationTokenSource previous, Task cancellation)
+    {
+        try { await cancellation.ConfigureAwait(false); }
+        catch (Exception ex) { Debug.WriteLine($"Session cancellation failed: {ex.GetType().Name}"); }
+        finally { previous.Dispose(); }
     }
 
     public void Dispose()
@@ -150,6 +164,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         {
             _httpClient.Dispose();
         }
+        _session.Cancel();
+        _session.Dispose();
         _trackLikesGate.Dispose();
     }
 
@@ -174,6 +190,9 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
     public async Task<(UserProfile? Profile, string? Error)> GetAccountStatusDetailedAsync(CancellationToken cancellationToken = default)
     {
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, SessionToken);
+        cancellationToken = scope.Token;
+        string? token = CurrentToken;
         using var response = await SendRequestAsync(HttpMethod.Get, "account/status", null, cancellationToken).ConfigureAwait(false);
         if (response == null)
         {
@@ -181,11 +200,11 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
 
         var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        System.Diagnostics.Debug.WriteLine($"[API account/status] HTTP {(int)response.StatusCode} {response.ReasonPhrase}: {json}");
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!response.IsSuccessStatusCode)
         {
-            return (null, $"HTTP {(int)response.StatusCode}: {json}");
+            return (null, $"HTTP {(int)response.StatusCode}");
         }
 
         try
@@ -193,16 +212,10 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             var apiResult = JsonSerializer.Deserialize<YandexApiResponse<AccountStatusResult>>(json, _jsonOptions);
             if (apiResult?.Result == null)
             {
-                return (null, $"Missing 'result' field in response: {json}");
+                return (null, "Missing account status in response.");
             }
 
             var profile = UserProfile.FromAccountStatus(apiResult.Result);
-
-            string? token = _token;
-            if (string.IsNullOrWhiteSpace(token) && _credentialStorage != null)
-            {
-                token = _credentialStorage.GetToken();
-            }
 
             if (!string.IsNullOrWhiteSpace(token))
             {
@@ -231,20 +244,66 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             return (profile, null);
         }
-        catch (Exception ex)
+        catch (JsonException)
         {
-            return (null, $"JSON parse error: {ex.Message}");
+            return (null, "Invalid account response.");
         }
     }
 
-    public async Task<IReadOnlyList<string>> GetLikedTrackIdsAsync(string userId, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<string>> GetLikedTrackIdsAsync(string userId, CancellationToken cancellationToken = default)
+        => GetTrackPreferencesAsync(userId, disliked: false, cancellationToken);
+
+    public Task<IReadOnlyList<string>> GetDislikedTrackIdsAsync(string userId, CancellationToken cancellationToken = default)
+        => GetTrackPreferencesAsync(userId, disliked: true, cancellationToken);
+
+    // Both endpoints return either result.library.tracks, result.tracks or a result array.
+    // Never cache a malformed payload as a successfully loaded empty library.
+    private static bool TryReadTrackIds(JsonElement root, out List<string> ids)
     {
-        await _trackLikesGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        ids = new();
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("result", out var tracks))
+            return false;
+        if (tracks.ValueKind == JsonValueKind.Object && tracks.TryGetProperty("library", out var library))
+            tracks = library;
+        if (tracks.ValueKind == JsonValueKind.Object && tracks.TryGetProperty("tracks", out var nested))
+            tracks = nested;
+        if (tracks.ValueKind != JsonValueKind.Array) return false;
+
+        foreach (var item in tracks.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var id))
+                return false;
+            string? value = id.ValueKind switch
+            {
+                JsonValueKind.String => id.GetString(),
+                JsonValueKind.Number => id.GetRawText(),
+                _ => null
+            };
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            ids.Add(value);
+        }
+        return true;
+    }
+
+    private async Task<IReadOnlyList<string>> GetTrackPreferencesAsync(string userId, bool disliked,
+        CancellationToken cancellationToken, bool onlyIfMissing = false)
+    {
+        var session = SessionToken;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
+        await _trackLikesGate.WaitAsync(operation.Token).ConfigureAwait(false);
         try
         {
-            return await LoadLikedTrackIdsAsync(userId, cancellationToken).ConfigureAwait(false);
+            session.ThrowIfCancellationRequested();
+            if (onlyIfMissing && (disliked ? _dislikedTracksLoaded : _likedTracksLoaded))
+                return Array.Empty<string>();
+
+            var ids = await LoadTrackPreferencesAsync(userId, disliked, session, operation.Token).ConfigureAwait(false);
+            if (ids == null && !onlyIfMissing)
+                throw new HttpRequestException("Failed to load the track library.");
+            return ids ?? Array.Empty<string>();
         }
         finally
         {
@@ -252,96 +311,44 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         }
     }
 
-    private async Task<IReadOnlyList<string>> LoadLikedTrackIdsAsync(string userId, CancellationToken cancellationToken)
+    // A null result means the server state is unknown. An empty list is a valid response.
+    private async Task<IReadOnlyList<string>?> LoadTrackPreferencesAsync(string userId, bool disliked, CancellationToken session, CancellationToken ct)
     {
-        int gen = _authGeneration;
-        using var response = await SendRequestAsync(HttpMethod.Get, $"users/{userId}/likes/tracks", null, cancellationToken).ConfigureAwait(false);
-        if (response == null || !response.IsSuccessStatusCode)
+        try
         {
-            return Array.Empty<string>();
+            string collection = disliked ? "dislikes" : "likes";
+            using var response = await SendRequestAsync(HttpMethod.Get, $"users/{userId}/{collection}/tracks", null, ct).ConfigureAwait(false);
+            if (response == null || !response.IsSuccessStatusCode) return null;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            if (!TryReadTrackIds(document.RootElement, out var ids)) return null;
+
+            var target = disliked ? _dislikedTrackIds : _likedTrackIds;
+            lock (_sessionLock)
+            lock (target)
+            {
+                session.ThrowIfCancellationRequested();
+                ct.ThrowIfCancellationRequested();
+                target.Clear();
+                foreach (var id in ids) target.Add(id.Split(':')[0]);
+                if (disliked) _dislikedTracksLoaded = true;
+                else _likedTracksLoaded = true;
+            }
+            if (disliked) DislikedTracksLoaded?.Invoke(this, EventArgs.Empty);
+            else LikedTracksLoaded?.Invoke(this, EventArgs.Empty);
+            return ids;
         }
-
-        var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(json);
-
-        if (!document.RootElement.TryGetProperty("result", out var resultElement))
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException ||
+                                   ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            return Array.Empty<string>();
+            Debug.WriteLine($"[LoadTrackPreferences] {ex.Message}");
+            return null;
         }
-
-        var ids = new List<string>();
-
-        // Scenario 1: result is an object containing library.tracks
-        if (resultElement.ValueKind == JsonValueKind.Object)
-        {
-            JsonElement tracksElement;
-            if (resultElement.TryGetProperty("library", out var libElement) && libElement.TryGetProperty("tracks", out var innerTracks))
-            {
-                tracksElement = innerTracks;
-            }
-            else if (resultElement.TryGetProperty("tracks", out var directTracks))
-            {
-                tracksElement = directTracks;
-            }
-            else
-            {
-                tracksElement = default;
-            }
-
-            if (tracksElement.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in tracksElement.EnumerateArray())
-                {
-                    if (item.TryGetProperty("id", out var idProp))
-                    {
-                        var idStr = idProp.ValueKind == JsonValueKind.String
-                            ? idProp.GetString()
-                            : (idProp.ValueKind == JsonValueKind.Number ? idProp.GetRawText() : null);
-                        if (!string.IsNullOrWhiteSpace(idStr))
-                        {
-                            ids.Add(idStr);
-                        }
-                    }
-                }
-            }
-        }
-        // Scenario 2: result is directly an array of tracks
-        else if (resultElement.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in resultElement.EnumerateArray())
-            {
-                if (item.TryGetProperty("id", out var idProp))
-                {
-                    var idStr = idProp.ValueKind == JsonValueKind.String
-                        ? idProp.GetString()
-                        : (idProp.ValueKind == JsonValueKind.Number ? idProp.GetRawText() : null);
-                    if (!string.IsNullOrWhiteSpace(idStr))
-                    {
-                        ids.Add(idStr);
-                    }
-                }
-            }
-        }
-
-        lock (_likedTrackIds)
-        {
-            _likedTrackIds.Clear();
-            foreach (var id in ids)
-            {
-                _likedTrackIds.Add(id.Split(':')[0]);
-            }
-        }
-        if (gen == _authGeneration)
-        {
-            _likedTracksLoaded = true;
-        }
-        LikedTracksLoaded?.Invoke(this, EventArgs.Empty);
-
-        return ids;
     }
 
     public async Task<IReadOnlyList<Track>> GetLikedTracksAsync(CancellationToken cancellationToken = default)
     {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(SessionToken, cancellationToken);
+        cancellationToken = operation.Token;
         string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(userId)) return Array.Empty<Track>();
         var ids = await GetLikedTrackIdsAsync(userId, cancellationToken).ConfigureAwait(false);
@@ -368,13 +375,26 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
     private async Task<bool> SetTrackLikedAsync(string trackId, bool isLiked, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return false;
-
-        await _trackLikesGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var session = SessionToken;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
+        await _trackLikesGate.WaitAsync(operation.Token).ConfigureAwait(false);
         try
         {
-            string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(userId)) return false;
+            var userId = await GetCurrentUserIdAsync(operation.Token).ConfigureAwait(false);
+            return !string.IsNullOrWhiteSpace(userId) &&
+                await SetTrackLikedCoreAsync(userId, trackId, isLiked, session, operation.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _trackLikesGate.Release();
+        }
+    }
 
+    private async Task<bool> SetTrackLikedCoreAsync(string userId, string trackId, bool isLiked, CancellationToken session, CancellationToken cancellationToken)
+    {
+        try
+        {
+            session.ThrowIfCancellationRequested();
             string action = isLiked ? "add-multiple" : "remove";
             using var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["track-ids"] = trackId });
             using var response = await SendRequestAsync(HttpMethod.Post, $"users/{userId}/likes/tracks/{action}", content, cancellationToken).ConfigureAwait(false);
@@ -392,8 +412,11 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             }
 
             string cleanId = trackId.Split(':')[0];
+            lock (_sessionLock)
             lock (_likedTrackIds)
             {
+                session.ThrowIfCancellationRequested();
+                cancellationToken.ThrowIfCancellationRequested();
                 if (isLiked)
                 {
                     _likedTrackIds.Add(cleanId);
@@ -413,258 +436,124 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             System.Diagnostics.Debug.WriteLine($"[SetTrackLiked] {ex.Message}");
             return false;
         }
+    }
+
+    public Task EnsureLikedTracksLoadedAsync(CancellationToken cancellationToken = default) =>
+        EnsureTrackPreferencesAsync(disliked: false, cancellationToken);
+
+    public Task EnsureDislikedTracksLoadedAsync(CancellationToken cancellationToken = default) =>
+        EnsureTrackPreferencesAsync(disliked: true, cancellationToken);
+
+    private async Task EnsureTrackPreferencesAsync(bool disliked, CancellationToken cancellationToken)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(SessionToken, cancellationToken);
+        if (disliked ? _dislikedTracksLoaded : _likedTracksLoaded) return;
+        var userId = await GetCurrentUserIdAsync(operation.Token).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(userId))
+            await GetTrackPreferencesAsync(userId, disliked, operation.Token, onlyIfMissing: true).ConfigureAwait(false);
+    }
+
+    public bool IsTrackDisliked(string trackId)
+    {
+        if (string.IsNullOrWhiteSpace(trackId)) return false;
+        lock (_dislikedTrackIds) return _dislikedTrackIds.Contains(trackId.Split(':')[0]);
+    }
+
+    public Task<bool> DislikeTrackAsync(string trackId, CancellationToken cancellationToken = default)
+        => SetTrackDislikedAsync(trackId, true, cancellationToken);
+
+    public Task<bool> UndislikeTrackAsync(string trackId, CancellationToken cancellationToken = default)
+        => SetTrackDislikedAsync(trackId, false, cancellationToken);
+
+    private async Task<bool> SetTrackDislikedAsync(string trackId, bool disliked, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(trackId)) return false;
+        var session = SessionToken;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
+        var ct = operation.Token;
+        await _trackLikesGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            string? userId = await GetCurrentUserIdAsync(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(userId)) return false;
+            string cleanId = trackId.Split(':')[0];
+            bool removeLike = disliked && IsTrackLiked(cleanId);
+            if (removeLike && !await SetTrackLikedCoreAsync(userId, trackId, false, session, ct).ConfigureAwait(false))
+                return false;
+
+            try
+            {
+                session.ThrowIfCancellationRequested();
+                string action = disliked ? "add-multiple" : "remove";
+                using var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["track-ids"] = cleanId });
+                using var response = await SendRequestAsync(HttpMethod.Post, $"users/{userId}/dislikes/tracks/{action}", content, ct).ConfigureAwait(false);
+                if (response?.IsSuccessStatusCode == true)
+                {
+                    lock (_sessionLock)
+                    lock (_dislikedTrackIds)
+                    {
+                        session.ThrowIfCancellationRequested();
+                        ct.ThrowIfCancellationRequested();
+                        if (disliked) _dislikedTrackIds.Add(cleanId);
+                        else _dislikedTrackIds.Remove(cleanId);
+                    }
+                    TrackDislikeChanged?.Invoke(this, (trackId, disliked));
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                Debug.WriteLine($"[SetTrackDisliked] {ex.Message}");
+            }
+
+            // A timeout may follow a committed write. Reconcile before compensating.
+            // Ignore caller cancellation during recovery, but never cross account boundaries.
+            if (removeLike && !session.IsCancellationRequested)
+            {
+                var current = await LoadTrackPreferencesAsync(userId, true, session, session).ConfigureAwait(false);
+                if (current != null && IsTrackDisliked(cleanId)) return true;
+                if (!await SetTrackLikedCoreAsync(userId, trackId, true, session, session).ConfigureAwait(false))
+                {
+                    lock (_sessionLock)
+                    lock (_likedTrackIds)
+                    {
+                        session.ThrowIfCancellationRequested();
+                        _likedTracksLoaded = false;
+                    }
+                    await LoadTrackPreferencesAsync(userId, false, session, session).ConfigureAwait(false);
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            return false;
+        }
         finally
         {
             _trackLikesGate.Release();
         }
     }
 
-    public async Task EnsureLikedTracksLoadedAsync(CancellationToken cancellationToken = default)
-    {
-        if (_likedTracksLoaded) return;
-
-        string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-        if (!string.IsNullOrWhiteSpace(userId))
-        {
-            await GetLikedTrackIdsAsync(userId, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    public bool IsTrackDisliked(string trackId)
-    {
-        if (string.IsNullOrWhiteSpace(trackId)) return false;
-        string cleanId = trackId.Split(':')[0];
-        lock (_dislikedTrackIds)
-        {
-            return _dislikedTrackIds.Contains(trackId) || _dislikedTrackIds.Contains(cleanId);
-        }
-    }
-
-    public async Task<IReadOnlyList<string>> GetDislikedTrackIdsAsync(string userId, CancellationToken cancellationToken = default)
-    {
-        var ids = new List<string>();
-        try
-        {
-            using var response = await SendRequestAsync(HttpMethod.Get, $"users/{userId}/dislikes/tracks", null, cancellationToken).ConfigureAwait(false);
-            if (response == null || !response.IsSuccessStatusCode)
-            {
-                return ids;
-            }
-
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("result", out var resultElement))
-            {
-                return ids;
-            }
-
-            JsonElement tracksElement;
-            if (resultElement.TryGetProperty("library", out var libElement) &&
-                libElement.TryGetProperty("tracks", out tracksElement))
-            {
-            }
-            else if (resultElement.TryGetProperty("tracks", out tracksElement))
-            {
-            }
-            else
-            {
-                tracksElement = resultElement;
-            }
-
-            if (tracksElement.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in tracksElement.EnumerateArray())
-                {
-                    if (item.TryGetProperty("id", out var idProp))
-                    {
-                        var idStr = idProp.ValueKind == JsonValueKind.String
-                            ? idProp.GetString()
-                            : (idProp.ValueKind == JsonValueKind.Number ? idProp.GetRawText() : null);
-                        if (!string.IsNullOrWhiteSpace(idStr))
-                        {
-                            ids.Add(idStr);
-                        }
-                    }
-                }
-            }
-
-            lock (_dislikedTrackIds)
-            {
-                _dislikedTrackIds.Clear();
-                foreach (var id in ids)
-                {
-                    _dislikedTrackIds.Add(id);
-                    string cleanId = id.Split(':')[0];
-                    if (!string.Equals(cleanId, id, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _dislikedTrackIds.Add(cleanId);
-                    }
-                }
-            }
-            DislikedTracksLoaded?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[GetDislikedTrackIds Error] {ex.Message}");
-        }
-        return ids;
-    }
-
-    public async Task EnsureDislikedTracksLoadedAsync(CancellationToken cancellationToken = default)
-    {
-        if (_dislikedTracksLoaded) return;
-
-        int gen = _authGeneration;
-        string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-        if (!string.IsNullOrWhiteSpace(userId))
-        {
-            await GetDislikedTrackIdsAsync(userId, cancellationToken).ConfigureAwait(false);
-            if (gen == _authGeneration)
-            {
-                _dislikedTracksLoaded = true;
-            }
-        }
-    }
-
-    public async Task<bool> DislikeTrackAsync(string trackId, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(trackId)) return false;
-
-        string cleanId = trackId.Split(':')[0];
-        bool addedOriginal, addedClean;
-        lock (_dislikedTrackIds)
-        {
-            addedOriginal = _dislikedTrackIds.Add(trackId);
-            addedClean = _dislikedTrackIds.Add(cleanId);
-        }
-
-        if (IsTrackLiked(trackId))
-        {
-            try { await UnlikeTrackAsync(trackId, cancellationToken).ConfigureAwait(false); } catch { }
-        }
-
-        TrackDislikeChanged?.Invoke(this, (trackId, true));
-
-        try
-        {
-            string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(userId))
-            {
-                RollbackDislike();
-                return false;
-            }
-
-            var formValues = new List<KeyValuePair<string, string>>
-            {
-                new("track-ids", cleanId)
-            };
-            using var content = new FormUrlEncodedContent(formValues);
-            using var response = await SendRequestAsync(HttpMethod.Post, $"users/{userId}/dislikes/tracks/add-multiple", content, cancellationToken).ConfigureAwait(false);
-
-            if (response != null && response.IsSuccessStatusCode)
-            {
-                return true;
-            }
-
-            RollbackDislike();
-            return false;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[DislikeTrack Error] {ex.Message}");
-            RollbackDislike();
-            return false;
-        }
-
-        void RollbackDislike()
-        {
-            lock (_dislikedTrackIds)
-            {
-                if (addedOriginal) _dislikedTrackIds.Remove(trackId);
-                if (addedClean) _dislikedTrackIds.Remove(cleanId);
-            }
-            TrackDislikeChanged?.Invoke(this, (trackId, false));
-        }
-    }
-
-    public async Task<bool> UndislikeTrackAsync(string trackId, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(trackId)) return false;
-
-        string cleanId = trackId.Split(':')[0];
-        bool removedOriginal, removedClean;
-        lock (_dislikedTrackIds)
-        {
-            removedOriginal = _dislikedTrackIds.Remove(trackId);
-            removedClean = _dislikedTrackIds.Remove(cleanId);
-        }
-        TrackDislikeChanged?.Invoke(this, (trackId, false));
-
-        try
-        {
-            string? userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(userId))
-            {
-                RollbackUndislike();
-                return false;
-            }
-
-            var formValues = new List<KeyValuePair<string, string>>
-            {
-                new("track-ids", cleanId)
-            };
-            using var content = new FormUrlEncodedContent(formValues);
-            using var response = await SendRequestAsync(HttpMethod.Post, $"users/{userId}/dislikes/tracks/remove", content, cancellationToken).ConfigureAwait(false);
-
-            if (response != null && response.IsSuccessStatusCode)
-            {
-                return true;
-            }
-
-            RollbackUndislike();
-            return false;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[UndislikeTrack Error] {ex.Message}");
-            RollbackUndislike();
-            return false;
-        }
-
-        void RollbackUndislike()
-        {
-            lock (_dislikedTrackIds)
-            {
-                if (removedOriginal) _dislikedTrackIds.Add(trackId);
-                if (removedClean) _dislikedTrackIds.Add(cleanId);
-            }
-            TrackDislikeChanged?.Invoke(this, (trackId, true));
-        }
-    }
-
     private async Task<string?> GetCurrentUserIdAsync(CancellationToken cancellationToken = default)
     {
-        if (!string.IsNullOrWhiteSpace(_cachedUserId))
+        CancellationToken session;
+        lock (_sessionLock)
         {
-            return _cachedUserId;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_cachedUserId != null) return _cachedUserId;
+            session = _session.Token;
+            var stored = _credentialStorage?.GetUserId();
+            if (!string.IsNullOrWhiteSpace(stored)) return _cachedUserId = stored;
+            if (_token == null) return null;
         }
-
-        string? stored = _credentialStorage?.GetUserId();
-        if (!string.IsNullOrWhiteSpace(stored))
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
+        var profile = await GetAccountStatusAsync(scope.Token).ConfigureAwait(false);
+        if (profile == null || string.IsNullOrWhiteSpace(profile.UserId)) return null;
+        lock (_sessionLock)
         {
-            _cachedUserId = stored;
-            return _cachedUserId;
-        }
-
-        var profile = await GetAccountStatusAsync(cancellationToken).ConfigureAwait(false);
-        if (profile != null && !string.IsNullOrWhiteSpace(profile.UserId))
-        {
-            _cachedUserId = profile.UserId;
+            scope.Token.ThrowIfCancellationRequested();
+            if (session != _session.Token) return null;
             _credentialStorage?.SaveUserId(profile.UserId);
-            return _cachedUserId;
+            return _cachedUserId = profile.UserId;
         }
-
-        return null;
     }
 
     public async Task<IReadOnlyList<Track>> GetTracksAsync(IEnumerable<string> trackIds, CancellationToken cancellationToken = default)
@@ -829,8 +718,9 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         bool isPublic = true,
         CancellationToken cancellationToken = default)
     {
+        int generation = Volatile.Read(ref _authGeneration);
         var userId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(userId))
+        if (generation != Volatile.Read(ref _authGeneration) || string.IsNullOrWhiteSpace(userId))
         {
             return null;
         }
@@ -847,7 +737,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 pairs.Add(new("description", description));
             }
 
-            var content = new FormUrlEncodedContent(pairs);
+            using var content = new FormUrlEncodedContent(pairs);
 
             using var response = await SendRequestAsync(
                 HttpMethod.Post,
@@ -859,7 +749,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             {
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                return apiResult?.Result;
+                return generation == Volatile.Read(ref _authGeneration) ? apiResult?.Result : null;
             }
         }
         catch (Exception ex)
@@ -965,56 +855,51 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         long ownerUid,
         int kind,
         int trackIndex,
+        string expectedTrackId,
+        int expectedRevision,
         CancellationToken cancellationToken = default)
     {
-        if (ownerUid <= 0)
-        {
-            var myUserId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
-            if (long.TryParse(myUserId, out var parsed))
-            {
-                ownerUid = parsed;
-            }
-        }
+        if (ownerUid <= 0 || kind <= 0 || trackIndex < 0 || expectedRevision <= 0) return false;
+        int generation = Volatile.Read(ref _authGeneration);
 
         try
         {
             InvalidatePlaylistCache(ownerUid, kind);
             var pl = await GetPlaylistWithTracksAsync(ownerUid, kind, cancellationToken).ConfigureAwait(false);
-            int rev = pl?.Revision ?? 1;
+            if (generation != Volatile.Read(ref _authGeneration) || pl == null ||
+                !LibraryRules.MatchesPosition(expectedRevision, pl.Revision, trackIndex,
+                    expectedTrackId, pl.Tracks.Select(t => t.Id).ToArray())) return false;
 
             var diffJson = JsonSerializer.Serialize(new[]
             {
                 new { op = "delete", from = trackIndex, to = trackIndex + 1 }
             });
-            var content = new FormUrlEncodedContent(new[]
+            using var content = new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("diff", diffJson),
-                new KeyValuePair<string, string>("revision", rev.ToString())
+                new KeyValuePair<string, string>("revision", expectedRevision.ToString())
             });
 
+            if (generation != Volatile.Read(ref _authGeneration)) return false;
             using var response = await SendRequestAsync(
                 HttpMethod.Post,
                 $"users/{ownerUid}/playlists/{kind}/change-relative",
                 content,
                 cancellationToken).ConfigureAwait(false);
 
-            if (response != null && response.IsSuccessStatusCode)
-            {
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                if (apiResult?.Result != null && pl != null)
-                {
-                    pl.Revision = apiResult.Result.Revision;
-                }
-                InvalidatePlaylistCache(ownerUid, kind);
-                return true;
-            }
-            return false;
+            if (response?.IsSuccessStatusCode != true) return false;
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
+            return generation == Volatile.Read(ref _authGeneration) && apiResult?.Result?.Revision > expectedRevision;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[RemoveTrackFromPlaylistAsync error] {ex.Message}");
             return false;
+        }
+        finally
+        {
+            InvalidatePlaylistCache(ownerUid, kind);
         }
     }
 
@@ -1024,6 +909,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         IEnumerable<(string TrackId, string? AlbumId)> tracks,
         CancellationToken cancellationToken = default)
     {
+        int generation = Volatile.Read(ref _authGeneration);
         if (ownerUid <= 0)
         {
             var myUserId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
@@ -1035,12 +921,12 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
         var trackList = tracks.ToList();
         if (trackList.Count == 0) return true;
+        if (generation != Volatile.Read(ref _authGeneration)) return false;
 
         InvalidatePlaylistCache(ownerUid, kind);
         var pl = await GetPlaylistWithTracksAsync(ownerUid, kind, cancellationToken).ConfigureAwait(false);
-        int currentRevision = pl?.Revision ?? 1;
-
-        bool allSuccess = true;
+        if (pl == null || pl.Revision <= 0) return false;
+        int currentRevision = pl.Revision;
         int insertOffset = 0;
         foreach (var chunk in trackList.Chunk(50))
         {
@@ -1054,51 +940,39 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 {
                     new { op = "insert", at = insertOffset, tracks = trackItems }
                 });
-                insertOffset += chunk.Length;
-
-                var content = new FormUrlEncodedContent(new[]
+                using var content = new FormUrlEncodedContent(new[]
                 {
                     new KeyValuePair<string, string>("diff", diffJson),
                     new KeyValuePair<string, string>("revision", currentRevision.ToString())
                 });
 
+                if (generation != Volatile.Read(ref _authGeneration)) return false;
                 using var response = await SendRequestAsync(
                     HttpMethod.Post,
                     $"users/{ownerUid}/playlists/{kind}/change-relative",
                     content,
                     cancellationToken).ConfigureAwait(false);
 
-                if (response != null && response.IsSuccessStatusCode)
-                {
-                    var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                    if (apiResult?.Result != null)
-                    {
-                        currentRevision = apiResult.Result.Revision > 0 ? apiResult.Result.Revision : currentRevision + 1;
-                        if (pl != null) pl.Revision = currentRevision;
-                    }
-                    else
-                    {
-                        currentRevision++;
-                    }
-
-                    InvalidatePlaylistCache(ownerUid, kind);
-                }
-                else
-                {
-                    string? errBody = response != null ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false) : null;
-                    System.Diagnostics.Debug.WriteLine($"[AddTracksToPlaylistAsync failed] Status: {response?.StatusCode}, Body: {errBody}");
-                    allSuccess = false;
-                }
+                if (response?.IsSuccessStatusCode != true) return false;
+                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
+                if (apiResult?.Result == null || apiResult.Result.Revision <= currentRevision)
+                    return false;
+                currentRevision = apiResult.Result.Revision;
+                insertOffset += chunk.Length;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[AddTracksToPlaylistAsync error] {ex.Message}");
-                allSuccess = false;
+                return false;
+            }
+            finally
+            {
+                InvalidatePlaylistCache(ownerUid, kind);
             }
         }
 
-        return allSuccess;
+        return generation == Volatile.Read(ref _authGeneration);
     }
 
     public async Task<bool> AddTrackToPlaylistAsync(
@@ -1112,7 +986,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         {
             InvalidatePlaylistCache(ownerUid, kind);
             var pl = await GetPlaylistWithTracksAsync(ownerUid, kind, cancellationToken).ConfigureAwait(false);
-            int rev = pl?.Revision ?? 1;
+            if (pl == null || pl.Revision <= 0) return false;
+            int rev = pl.Revision;
 
             object[] trackItems = albumId != null
                 ? new object[] { new { id = trackId, albumId } }
@@ -1137,12 +1012,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
             if (response != null && response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var apiResult = JsonSerializer.Deserialize<YandexApiResponse<Playlist>>(json, _jsonOptions);
-                if (apiResult?.Result != null && pl != null)
-                {
-                    pl.Revision = apiResult.Result.Revision;
-                }
+                // The old rows must retain the revision they were fetched with.
                 InvalidatePlaylistCache(ownerUid, kind);
                 return true;
             }
@@ -2614,6 +2484,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
     public async Task<Playlist?> GetPlaylistWithTracksAsync(long ownerUid, int kind, CancellationToken cancellationToken = default)
     {
+        int generation = Volatile.Read(ref _authGeneration);
         if (ownerUid <= 0)
         {
             var myUserId = await GetCurrentUserIdAsync(cancellationToken).ConfigureAwait(false);
@@ -2623,7 +2494,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             }
         }
 
-        if (ownerUid <= 0) return null;
+        if (generation != Volatile.Read(ref _authGeneration) || ownerUid <= 0) return null;
 
         string cacheKey = $"{ownerUid}:{kind}";
         if (_playlistWithTracksCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.CachedAt).TotalMinutes < 10)
@@ -2658,19 +2529,23 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
                 if (missingIds.Count > 0)
                 {
+                    if (generation != Volatile.Read(ref _authGeneration)) return null;
                     var resolved = await GetTracksAsync(missingIds, cancellationToken).ConfigureAwait(false);
                     var resolvedMap = resolved
-                        .GroupBy(r => r.Id, StringComparer.OrdinalIgnoreCase)
+                        .GroupBy(r => r.Id.Split(':')[0], StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                    var assigned = new HashSet<Track>(ReferenceEqualityComparer.Instance);
                     foreach (var item in playlist.Tracks)
                     {
-                        if (item.Track == null && resolvedMap.TryGetValue(item.Id, out var found))
+                        if (item.Track == null && !string.IsNullOrWhiteSpace(item.Id) &&
+                            resolvedMap.TryGetValue(item.Id.Split(':')[0], out var found))
                         {
-                            item.Track = found;
+                            item.Track = assigned.Add(found) ? found : found.CopyForPlaylist();
                         }
                     }
                 }
 
+                if (generation != Volatile.Read(ref _authGeneration)) return null;
                 TrimCacheIfNeeded(_playlistWithTracksCache, MaxPlaylistCacheEntries);
                 _playlistWithTracksCache[cacheKey] = (playlist, DateTime.UtcNow);
             }
@@ -2984,9 +2859,31 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         CancellationToken cancellationToken,
         string? clientHeader = null)
     {
+        // Use the same authorization snapshot on the initial request and any retry.
+        CancellationToken session;
+        int generation;
+        string? accessToken;
+        lock (_sessionLock)
+        {
+            session = _session.Token;
+            generation = _authGeneration;
+            accessToken = _token;
+        }
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
+        cancellationToken = scope.Token;
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var response = await SendCoreAsync(method, endpoint, content, cancellationToken, clientHeader).ConfigureAwait(false);
+            var response = await SendCoreAsync(method, endpoint, content, cancellationToken, accessToken, clientHeader).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _authGeneration))
+            {
+                response?.Dispose();
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            if (accessToken != null && response?.StatusCode == HttpStatusCode.Unauthorized)
+                UnauthorizedResponseReceived?.Invoke(this, session);
+
             ReportConnection(response == null || (int)response.StatusCode >= 500);
             return response;
         }
@@ -3003,7 +2900,8 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         string endpoint,
         HttpContent? content,
         CancellationToken cancellationToken,
-        string? clientHeader = null)
+        string? accessToken,
+        string? clientHeader)
     {
         byte[]? bufferedBytes = null;
         string? contentType = content?.Headers.ContentType?.ToString();
@@ -3014,6 +2912,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
 
         HttpRequestMessage CreateRequest()
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var req = new HttpRequestMessage(method, endpoint);
             string apiLang = string.Equals(App.Loc?.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
             req.Headers.TryAddWithoutValidation("Accept-Language", apiLang);
@@ -3028,9 +2927,9 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
                 req.Content = cloned;
             }
 
-            if (!string.IsNullOrWhiteSpace(_token) && req.Headers.Authorization == null)
+            if (!string.IsNullOrWhiteSpace(accessToken) && req.Headers.Authorization == null)
             {
-                req.Headers.Authorization = new AuthenticationHeaderValue("OAuth", _token);
+                req.Headers.Authorization = new AuthenticationHeaderValue("OAuth", accessToken);
             }
             return req;
         }
@@ -3041,11 +2940,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
         {
             var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                UnauthorizedResponseReceived?.Invoke(this, EventArgs.Empty);
-            }
-            else if (response.IsSuccessStatusCode)
+            if (response.IsSuccessStatusCode)
             {
                 YandexBypassProxy.Instance.ReportDirectSuccess();
             }
@@ -3061,12 +2956,7 @@ public sealed partial class YandexMusicService : IYandexMusicService, IDisposabl
             if (YandexBypassProxy.Instance.FallbackToProxy)
             {
                 using var retryReq = CreateRequest();
-                var retryResponse = await _httpClient.SendAsync(retryReq, cancellationToken).ConfigureAwait(false);
-                if (retryResponse.StatusCode == HttpStatusCode.Unauthorized)
-                {
-                    UnauthorizedResponseReceived?.Invoke(this, EventArgs.Empty);
-                }
-                return retryResponse;
+                return await _httpClient.SendAsync(retryReq, cancellationToken).ConfigureAwait(false);
             }
             throw;
         }

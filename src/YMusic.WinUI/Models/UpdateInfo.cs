@@ -4,9 +4,12 @@ using System;
 
 namespace YMusic.WinUI.Models;
 
+public enum UpdateCheckStatus { Failed, Canceled, Current, Available }
+
 public sealed class UpdateInfo
 {
-    public bool IsUpdateAvailable { get; set; }
+    public UpdateCheckStatus Status { get; set; }
+    public bool IsUpdateAvailable => Status == UpdateCheckStatus.Available;
     public string CurrentVersion { get; set; } = string.Empty;
     public string LatestVersion { get; set; } = string.Empty;
     public string ReleaseName { get; set; } = string.Empty;
@@ -24,6 +27,13 @@ public sealed class UpdateInfo
     public bool IsDeltaUpdate { get; set; }
     public bool IsReadyToInstall { get; set; }
     public long DownloadSizeBytes { get; set; }
+
+    public bool CanApplyOnExit(string mode, string skippedVersion, string? approvedVersion) =>
+        IsVelopackUpdate && IsReadyToInstall && IsUpdateAvailable &&
+        !string.IsNullOrWhiteSpace(LatestVersion) &&
+        !string.Equals(LatestVersion, skippedVersion, StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(mode, "auto", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(LatestVersion, approvedVersion, StringComparison.OrdinalIgnoreCase));
 
     public string GetReleaseNotes(bool isRussian)
     {

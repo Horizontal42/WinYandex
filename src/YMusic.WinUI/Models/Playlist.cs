@@ -85,7 +85,8 @@ public sealed partial class Playlist : ObservableObject
 
     [JsonPropertyName("revision")]
     [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
-    public int Revision { get; set; } = 1;
+    // Missing revisions must not be used to authorize positional edits.
+    public int Revision { get; set; }
 
     [ObservableProperty]
     [property: JsonPropertyName("title")]

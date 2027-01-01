@@ -509,7 +509,17 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 if ((DateTime.UtcNow - _lastPeriodicSaveTime).TotalSeconds >= 15.0)
                 {
                     _lastPeriodicSaveTime = DateTime.UtcNow;
-                    RequestSaveState();
+                    // Track/queue changes already schedule full snapshots. Persist only the
+                    // current playhead here, under the same lock as logout and full saves.
+                    lock (_saveLock)
+                    {
+                        if (!_isDisposed && !HasPendingLoad && _currentTrack is { } track)
+                        {
+                            int order;
+                            lock (_queueLock) order = _orderIndex;
+                            _playbackStateStorage.SavePlaybackPosition(track.Id, order, Position.TotalSeconds);
+                        }
+                    }
                 }
 
                 long nowTicks = Environment.TickCount64;
@@ -556,7 +566,8 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
                     if (saved.PlayOrder != null &&
                         saved.PlayOrder.Count == saved.Queue.Count &&
-                        saved.PlayOrder.All(idx => idx >= 0 && idx < saved.Queue.Count))
+                        saved.PlayOrder.All(idx => idx >= 0 && idx < saved.Queue.Count) &&
+                        saved.PlayOrder.Distinct().Count() == saved.Queue.Count)
                     {
                         _playOrder = new List<int>(saved.PlayOrder);
                     }
@@ -566,6 +577,8 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                     }
 
                     _orderIndex = Math.Clamp(saved.OrderIndex, 0, _playOrder.Count - 1);
+                    if (_currentPlaybackMode == PlaybackMode.Wave)
+                        PlaybackOrder.TrimWaveHistory(_queue, _playOrder, ref _orderIndex);
                 }
             }
 
@@ -838,7 +851,13 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         await LoadAndPlayTrackAsync(track).ConfigureAwait(false);
     }
 
-    public async Task PlayQueueAsync(IEnumerable<Track> queue, int startIndex = 0)
+    public Task PlayQueueAsync(IEnumerable<Track> queue, int startIndex = 0) =>
+        PlayQueueCoreAsync(queue, startIndex, shuffleAll: false);
+
+    public Task ShuffleQueueAsync(IEnumerable<Track> queue) =>
+        PlayQueueCoreAsync(queue, 0, shuffleAll: true);
+
+    private async Task PlayQueueCoreAsync(IEnumerable<Track> queue, int startIndex, bool shuffleAll)
     {
         var tracks = queue as IList<Track> ?? queue.ToList();
         if (tracks.Count == 0)
@@ -848,11 +867,16 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         _consecutivePlaybackFailures = 0;
 
         bool raiseQueueChanged = false;
+        bool shuffleChanged = false;
         Track? trackToPlay = null;
         lock (_queueLock)
         {
-            bool isSame = IsSameQueue(_queue, tracks);
-            if (!isSame)
+            if (shuffleAll && !_isShuffle)
+            {
+                _isShuffle = true;
+                shuffleChanged = true;
+            }
+            if (shuffleAll || !IsSameQueue(_queue, tracks))
             {
                 _queue.Clear();
                 _queue.AddRange(tracks);
@@ -860,26 +884,21 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
                 raiseQueueChanged = true;
             }
 
-            int targetIndex = Math.Clamp(startIndex, 0, _queue.Count - 1);
-            if (!_queue[targetIndex].Available)
+            if (shuffleAll)
             {
+                _orderIndex = PlaybackOrder.FirstAvailable(_playOrder, i => _queue[i].Available);
+            }
+            else
+            {
+                int targetIndex = Math.Clamp(startIndex, 0, _queue.Count - 1);
                 int firstAvailable = _queue.FindIndex(targetIndex, t => t.Available);
                 if (firstAvailable < 0) firstAvailable = _queue.FindIndex(t => t.Available);
-                if (firstAvailable >= 0)
-                {
-                    targetIndex = firstAvailable;
-                }
-                else
-                {
-                    trackToPlay = null;
-                    goto AfterQueueLock;
-                }
+                _orderIndex = _playOrder.IndexOf(firstAvailable);
             }
-            _orderIndex = _playOrder.IndexOf(targetIndex);
-            trackToPlay = _queue[targetIndex];
+            if (_orderIndex >= 0) trackToPlay = _queue[_playOrder[_orderIndex]];
         }
 
-        AfterQueueLock:
+        if (shuffleChanged) IsShuffleChanged?.Invoke(this, true);
         if (raiseQueueChanged)
         {
             QueueChanged?.Invoke(this, EventArgs.Empty);
@@ -898,6 +917,8 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
         lock (_queueLock)
         {
+            if (CurrentPlaybackMode == PlaybackMode.Wave)
+                PlaybackOrder.TrimWaveHistory(_queue, _playOrder, ref _orderIndex);
             int previousCount = _queue.Count;
             _queue.AddRange(list);
 
@@ -1072,6 +1093,10 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
     {
         CancelPendingPlayback();
         CancelActiveCrossfade();
+        CurrentPlaybackMode = PlaybackMode.None;
+        var oldPreload = Interlocked.Exchange(ref _preloadCts, null);
+        oldPreload?.Cancel();
+        oldPreload?.Dispose();
         lock (_saveLock)
         {
             try
@@ -1923,7 +1948,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             _preloadedTrack = null;
             _preloadTriggeredForTrackId = null;
             CurrentTrackChanged?.Invoke(this, nextTrack);
-            RecordPlayback(nextTrack);
+            OnTrackStarted(nextTrack, baseRequestId);
             CurrentQualityChanged?.Invoke(this, quality);
             UpdateSmtcMetadata(nextTrack);
             RequestSaveState();
@@ -2399,11 +2424,6 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         UpdateSmtcMetadata(track);
         RequestSaveState();
 
-        if (_sloplessService != null && _settingsService.SloplessEnabled)
-        {
-            _ = HandleSloplessAiCheckAsync(track, requestId);
-        }
-
         AudioQualityPreference? overridePref = forceHqFallback ? AudioQualityPreference.HighestBitrate : null;
         var (streamUrl, quality) = await ResolveTrackStreamAsync(
             track.Id,
@@ -2523,7 +2543,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
             _currentInputNode.Start();
             _audioGraph.Start();
             _consecutivePlaybackFailures = 0;
-            if (!restoringOutput) RecordPlayback(track);
+            if (!restoringOutput) OnTrackStarted(track, requestId);
             _currentQuality = effectiveQuality;
             CurrentQualityChanged?.Invoke(this, effectiveQuality);
             _isPlaying = true;
@@ -2573,7 +2593,7 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
         }
         _mediaPlayer.Play();
         _currentQuality = effectiveQuality;
-        if (!restoringOutput) RecordPlayback(track);
+        if (!restoringOutput) OnTrackStarted(track, requestId);
         CurrentQualityChanged?.Invoke(this, effectiveQuality);
         if (startPosition.HasValue && startPosition.Value > TimeSpan.Zero)
         {
@@ -2787,45 +2807,43 @@ public sealed partial class AudioPlayerService : IAudioPlayerService
 
     private async Task HandleSloplessAiCheckAsync(Track track, int requestId)
     {
+        string behavior = _settingsService.SloplessBehavior;
+        bool StillCurrent() => requestId == Volatile.Read(ref _playRequestId) &&
+            ReferenceEquals(_currentTrack, track) && _settingsService.SloplessEnabled &&
+            _settingsService.SloplessBehavior == behavior;
+
         try
         {
             var evaluation = await _sloplessService.EvaluateTrackAsync(track).ConfigureAwait(false);
-            if (!evaluation.IsAi) return;
-
-            if (requestId != _playRequestId || _currentTrack?.Id != track.Id) return;
-
-            string behavior = _settingsService.SloplessBehavior;
-            if (behavior == "nothing") return;
+            if (!evaluation.IsAi || behavior == "nothing" || !StillCurrent()) return;
 
             await Task.Delay(350).ConfigureAwait(false);
-            if (requestId != _playRequestId || _currentTrack?.Id != track.Id) return;
+            if (!StillCurrent()) return;
 
             bool isLiked = track.IsLiked || _yandexMusicService.IsTrackLiked(track.Id);
 
             if (behavior == "dislike" || (behavior == "dislike_if_not_liked" && !isLiked))
             {
-                try
+                bool saved = await _yandexMusicService.DislikeTrackAsync(track.Id).ConfigureAwait(false);
+                if (!StillCurrent()) return;
+                if (!saved)
                 {
-                    await _yandexMusicService.DislikeTrackAsync(track.Id).ConfigureAwait(false);
-                    track.IsDisliked = true;
+                    TrackSkippedWithReason?.Invoke(this, App.Loc?.CurrentLanguage == "en"
+                        ? "Couldn't dislike this track (Slopless)" : "Не удалось поставить дизлайк (Slopless)");
+                    return;
                 }
-                catch { }
-
                 TrackSkippedWithReason?.Invoke(this, App.Loc?.CurrentLanguage == "en" ? "AI track skipped & disliked (Slopless)" : "ИИ-трек пропущен и заблокирован (Slopless)");
-                await NextAsync().ConfigureAwait(false);
+                if (StillCurrent()) await NextAsync().ConfigureAwait(false);
             }
             else if (behavior == "skip" || (behavior == "skip_if_not_liked" && !isLiked))
             {
                 TrackSkippedWithReason?.Invoke(this, App.Loc?.CurrentLanguage == "en" ? "AI track skipped (Slopless)" : "ИИ-трек пропущен (Slopless)");
-                await NextAsync().ConfigureAwait(false);
+                if (StillCurrent()) await NextAsync().ConfigureAwait(false);
             }
             else if (behavior == "like")
             {
-                try
-                {
-                    track.IsLiked = await _yandexMusicService.LikeTrackAsync(track.LibraryTrackId).ConfigureAwait(false);
-                }
-                catch { }
+                // TrackLikeChanged/TrackDislikeChanged update bound collections on the UI thread.
+                await _yandexMusicService.LikeTrackAsync(track.LibraryTrackId).ConfigureAwait(false);
             }
         }
         catch { }

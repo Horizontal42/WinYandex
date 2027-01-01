@@ -10,6 +10,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using Velopack;
+using Velopack.Locators;
 using YMusic.WinUI.Services.Interfaces;
 
 namespace YMusic.WinUI;
@@ -17,6 +18,7 @@ namespace YMusic.WinUI;
 public static class Program
 {
     private const string InstanceKey = "YMusic_WinUI_SingleInstance_AppKey";
+    private const string DefaultAppUserModelId = "velopack.WinYandex";
     private const string LegacyInnoUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{D418A7C5-F3B0-4A3C-9A52-2A16976F5E3E}_is1";
     private static int _legacyCleanupStarted;
 
@@ -32,8 +34,11 @@ public static class Program
     static void Main(string[] args)
     {
         // Velopack MUST run first before WinUI / SingleInstance redirection so install/update/uninstall hooks execute cleanly.
+        // Do not override SetAppUserModelId here: Velopack Setup.exe / Update.exe stamp shortcuts (including pinned taskbar
+        // shortcuts) with the manifest's shortcutAumid (default "velopack.WinYandex"), so the process AUMID must match.
         VelopackApp.Build()
-            .SetAppUserModelId("WinYandex")
+            // Only apply the specific release approved by UpdateService on exit or restart.
+            .SetAutoApplyOnStartup(false)
             .OnFirstRun(_ => TryRunLegacyInnoCleanupInBackground())
             .Run();
 
@@ -53,7 +58,8 @@ public static class Program
 
         try
         {
-            SetCurrentProcessExplicitAppUserModelID("WinYandex");
+            string? aumid = VelopackLocator.IsCurrentSet ? VelopackLocator.Current.AppUserModelId : null;
+            SetCurrentProcessExplicitAppUserModelID(string.IsNullOrWhiteSpace(aumid) ? DefaultAppUserModelId : aumid);
         }
         catch (Exception ex) { Log($"SetAppID failed: {ex.Message}"); }
 

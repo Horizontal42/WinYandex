@@ -74,7 +74,7 @@ public static class UpdateDialogHelper
             var playerBar = App.GetService<PlayerBarViewModel>();
             bool isRussian = loc.CurrentLanguage != "en";
 
-            bool isReady = update.IsReadyToInstall || updateService.IsUpdateReadyToInstall;
+            bool isReady = update.IsReadyToInstall;
             string? downloadedPath = null;
             bool isDownloading = false;
             bool shouldInstallAndRestart = false;
@@ -366,6 +366,7 @@ public static class UpdateDialogHelper
             {
                 if (isDownloading) return;
                 settingsService.SkippedUpdateVersion = update.LatestVersion;
+                settingsService.Flush();
                 string msg = string.Format(
                     L(loc, "Update_Toast_Skipped", isRussian, "Версия v{0} пропущена", "Skipped version v{0}"),
                     update.LatestVersion);
@@ -376,6 +377,12 @@ public static class UpdateDialogHelper
             secondaryActionBtn.Click += (_, _) =>
             {
                 if (!isReady || isDownloading) return;
+                if (!updateService.ApproveInstallOnExit(update))
+                {
+                    playerBar.ShowToast(isRussian ? "Проверьте обновления ещё раз." : "Check for updates again.");
+                    dialog.Hide();
+                    return;
+                }
                 string msg = string.Format(
                     L(loc, "Update_Toast_OnExit", isRussian,
                         "Обновление v{0} установится автоматически при закрытии WinYandex",
@@ -458,7 +465,7 @@ public static class UpdateDialogHelper
             {
                 try
                 {
-                    updateService.InstallAndRestart(downloadedPath);
+                    updateService.InstallAndRestart(update, downloadedPath);
                 }
                 catch (Exception ex)
                 {

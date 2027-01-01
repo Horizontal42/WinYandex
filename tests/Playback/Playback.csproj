@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <SourceDir>../../src/YMusic.WinUI</SourceDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceDir)/Services/PlaybackOrder.cs" Link="PlaybackOrder.cs" />
+    <Compile Include="$(SourceDir)/Services/Implementations/PlaybackStateStorageService.cs" Link="PlaybackStateStorageService.cs" />
+    <Compile Include="$(SourceDir)/Services/Interfaces/IPlaybackStateStorageService.cs" Link="IPlaybackStateStorageService.cs" />
+    <Compile Include="$(SourceDir)/Models/PlaybackSessionState.cs" Link="PlaybackSessionState.cs" />
+    <Compile Include="$(SourceDir)/Models/PlaybackMode.cs" Link="PlaybackMode.cs" />
+    <Compile Include="$(SourceDir)/Models/RepeatMode.cs" Link="RepeatMode.cs" />
+  </ItemGroup>
+</Project>

@@ -190,6 +190,7 @@ Check(AppVersionComparer.IsNewerVersion("v1.1.1-hotfix+abc123", "1.1.1"), "Hotfi
 Check(AppVersionComparer.IsNewerVersion("1.0.0", "0.9.99"), "1.0.0 newer than legacy 0.9.99");
 Check(AppVersionComparer.IsNewerVersion("0.9.99", "0.9.95"), "Legacy 0.9.99 newer than 0.9.95");
 
+LibraryChecks.Run(Check);
 Console.WriteLine($"Passed {checks} checks.");
 
 sealed class ChunkedReadStream(byte[] data, int[] pattern) : Stream
